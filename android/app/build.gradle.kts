@@ -265,6 +265,16 @@ val bundledNativeChecksums = mapOf(
         "ee42b95d2e91dc8be72df2711007a6fb711c0cde3dc25e88ec2b300e38d6c65b",
     "src/main/jniLibs/x86_64/libespeak-ng.so" to
         "0078c57e5a0e15b5fcde9235f84a93ed9e4e49348851d07dadb157eee0edffef",
+    // The offline speech engine (arm64 only), rebuilt byte for byte by
+    // third_party/offline-stt-engine/rebuild.sh from the pinned source commit.
+    "src/main/jniLibs/arm64-v8a/libc++_shared.so" to
+        "e69496a4aeb51ebe61d0775ae9fefc76eee640f12317aa5174da67e5d4ec8fd6",
+    "src/main/jniLibs/arm64-v8a/libofflinestt_armv8.so" to
+        "fea66211f5e2b6f7a355b8aa03e021c6a8b6d502461b618d0cf0f39cb0b718f4",
+    "src/main/jniLibs/arm64-v8a/libofflinestt_dotprod.so" to
+        "879cf4ae8f1b04073389123d242202d5ef6c8f62bbcaee3cf9e84972fce49211",
+    "src/main/jniLibs/arm64-v8a/libofflinestt_cpu_probe.so" to
+        "d69225d765cf9ffffe8cad25b6d27805e679ee4623707003ccd299eddfbf5984",
     "../../assets/espeak-ng-data.tar.gz" to
         "ecf9859bd233a19830c0cb048dc2c2f5162a2e4ab2de637cd2f2fabeb63ad84b",
     "src/main/assets/offline_catalog/geonames-cities15000.tsv.gz" to
