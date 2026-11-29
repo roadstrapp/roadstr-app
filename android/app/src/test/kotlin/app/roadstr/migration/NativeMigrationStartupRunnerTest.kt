@@ -11,6 +11,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,7 +60,7 @@ class NativeMigrationStartupRunnerTest {
             executor.runNext()
 
             assertEquals(
-                listOf(MigrationOutcome.Failed, MigrationOutcome.AlreadyComplete),
+                listOf(MigrationOutcome.Failed, MigrationOutcome.Migrated),
                 outcomes,
             )
             assertEquals(NativeMigrationRunnerState.Terminal, runner.state())
@@ -81,6 +82,22 @@ class NativeMigrationStartupRunnerTest {
             assertEquals("Native migration worker unavailable", outcomes.single().reason)
             assertEquals(NativeMigrationRunnerState.Idle, runner.state())
         }
+
+    @Test
+    fun `callback failure under a direct executor does not invoke it again`() = withTempDirectory { temporary ->
+        val runner = NativeMigrationStartupRunner(runtime(temporary), Executor(Runnable::run))
+        var callbacks = 0
+
+        assertThrows(IllegalStateException::class.java) {
+            runner.start {
+                callbacks++
+                error("callback failed")
+            }
+        }
+
+        assertEquals(1, callbacks)
+        assertEquals(NativeMigrationRunnerState.Terminal, runner.state())
+    }
 
     private fun runtime(
         root: File,

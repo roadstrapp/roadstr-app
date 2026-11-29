@@ -174,7 +174,7 @@ class FileNativeSearchHistoryStore internal constructor(
         keyAlias: String = DEFAULT_KEY_ALIAS,
     ) : this(paths.rootDirectory, AndroidKeystoreAead(keyAlias), Dispatchers.IO)
 
-    private val operationLock = Any()
+    private val operationLock = NativeFileStoreAccess.forPath(directory, NATIVE_SEARCH_HISTORY_FILE)
     private val persistenceCodec = NativeSearchHistoryPersistenceCodec(aead)
     private val file = RecoverableAtomicFile(
         directory = directory,
@@ -241,6 +241,8 @@ class FileNativeSearchHistoryStore internal constructor(
             throw NativeSearchHistoryException("Native search history verification failed")
         }
     }
+
+    override fun hasCommittedValue(): Boolean = synchronized(operationLock) { file.hasCommittedValue() }
 
     override fun committedCiphertextDigest(): ByteArray? = synchronized(operationLock) {
         try {

@@ -184,9 +184,8 @@ class NativeRoadTestIdentityGateway(
     }
 
     /** Leaves a notice that a private-key login was not carried over from the old app. */
-    fun noteLoginReset() {
+    fun noteLoginReset(): Boolean =
         preferences.edit().putBoolean(LOGIN_NOTICE, true).commit()
-    }
 
     override fun loginAmberPublicKey(encodedOrHex: String): Boolean = runCatching {
         val candidate = encodedOrHex.trim()

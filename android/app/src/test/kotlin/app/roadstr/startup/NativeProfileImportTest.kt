@@ -111,10 +111,11 @@ class NativeProfileImportTest {
     }
 
     @Test
-    fun `a bad setting falls back to the defaults and does not block the update`() {
+    fun `a bad setting falls back to its default while keeping the other settings`() {
         val profile = NativeProfileMapper.map(snapshot(ordinary = ORDINARY + ("autoDark" to "maybe")))
 
-        assertEquals(NativeSettingsInput(), profile.settings)
+        assertEquals(NativeSettingsInput().autoDarkEnabled, profile.settings.autoDarkEnabled)
+        assertEquals("it", profile.settings.languageCode)
         assertEquals(FAVORITES, profile.favorites)
     }
 
@@ -132,7 +133,7 @@ class NativeProfileImportTest {
                 ordinary = ORDINARY + mapOf(
                     "activity_inbox_$PUBLIC_KEY" to "malformed-json",
                     "activity_zap_cursor_$PUBLIC_KEY" to "100",
-                    "activity_confirmation_cursor_$PUBLIC_KEY" to "200",
+                    "activity_confirmation_cursor_${PUBLIC_KEY.uppercase()}" to "200",
                 ),
             ),
         )
@@ -230,6 +231,24 @@ class NativeProfileImportTest {
         second.start()
         assertEquals(NativeMigrationReadiness.Ready, second.readiness.value)
         assertEquals(1, targets.writes.size)
+    }
+
+    @Test
+    fun `a bridge linkage error is reported and the import can be retried`() {
+        val flag = MemoryFlag()
+        var reads = 0
+        val startup = startup(flag, legacyPresent = true, reader = {
+            if (reads++ == 0) throw LinkageError("bridge unavailable")
+            snapshot()
+        })
+
+        startup.start()
+        assertEquals(NativeMigrationReadiness.Failed, startup.readiness.value)
+        assertFalse(flag.isSet())
+
+        startup.retry()
+        assertEquals(NativeMigrationReadiness.Ready, startup.readiness.value)
+        assertTrue(flag.isSet())
     }
 
     @Test

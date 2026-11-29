@@ -167,7 +167,7 @@ class NativeSearchHistoryStoreTest {
         }
 
     @Test
-    fun `migration extracts encrypted history and marker binds exact ciphertext`() =
+    fun `migration extracts encrypted history and marker preserves subsequent edits`() =
         withTempDirectory { directory ->
             runBlocking {
                 val normalizedHistory =
@@ -223,11 +223,10 @@ class NativeSearchHistoryStoreTest {
                 assertFalse(persisted.contains("\"lat\":45.0"))
 
                 historyStore.prepend(entry("Replacement", 44.0, 12.0))
-                assertFalse(marker.isComplete())
-
-                assertEquals(MigrationOutcome.Migrated, migration.run().outcome)
                 assertTrue(marker.isComplete())
-                assertEquals("Private Place", historyStore.load().single().label)
+                assertEquals(MigrationOutcome.AlreadyComplete, migration.run().outcome)
+                assertTrue(marker.isComplete())
+                assertEquals(listOf("Replacement", "Private Place"), historyStore.load().map { it.label })
             }
         }
 

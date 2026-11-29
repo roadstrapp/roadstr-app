@@ -11,7 +11,7 @@ import app.roadstr.migration.createLegacyHeadlessSnapshotReader
 import app.roadstr.roadtest.NativeLiveStoreNames
 import java.io.File
 import java.util.concurrent.Executor
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,45 +42,49 @@ class NativeStartupMigration(
     private val executor: Executor,
 ) {
     private val mutableReadiness = MutableStateFlow(NativeMigrationReadiness.Checking)
-    private val started = AtomicBoolean(false)
+    private var started = false
 
     val readiness: StateFlow<NativeMigrationReadiness> = mutableReadiness.asStateFlow()
 
+    @Synchronized
     fun start() {
-        if (flag.isSet()) {
-            mutableReadiness.value = NativeMigrationReadiness.Ready
-            return
-        }
-        if (!started.compareAndSet(false, true)) return
+        if (started) return
+        started = true
         try {
             executor.execute(::run)
-        } catch (_: RuntimeException) {
-            started.set(false)
+        } catch (_: Throwable) {
             mutableReadiness.value = NativeMigrationReadiness.Failed
         }
     }
 
-    /** Tries again after a failure. Nothing was written to the old files, so a second try starts clean. */
+    /** Tries again after a failure. The import can be replayed against the same legacy snapshot. */
+    @Synchronized
     fun retry() {
         if (mutableReadiness.value != NativeMigrationReadiness.Failed) return
-        started.set(false)
+        started = false
         mutableReadiness.value = NativeMigrationReadiness.Checking
         start()
     }
 
-    /**
-     * Goes on without the old data, after a failure and only on the person's own choice. The old files
-     * stay exactly where they are; the import is recorded as done so it is not attempted behind their back.
-     */
+    /** Records the person's choice to continue, leaving the legacy files in place. */
+    @Synchronized
     fun skip() {
         if (mutableReadiness.value != NativeMigrationReadiness.Failed) return
-        mutableReadiness.value = freshInstall()
+        mutableReadiness.value = try {
+            freshInstall()
+        } catch (_: Throwable) {
+            NativeMigrationReadiness.Failed
+        }
     }
 
     private fun run() {
         mutableReadiness.value = try {
-            if (legacyPresent()) after(migration.run()) else freshInstall()
-        } catch (_: RuntimeException) {
+            when {
+                flag.isSet() -> NativeMigrationReadiness.Ready
+                legacyPresent() -> after(migration.run())
+                else -> freshInstall()
+            }
+        } catch (_: Throwable) {
             NativeMigrationReadiness.Failed
         }
     }
@@ -98,7 +102,14 @@ class NativeStartupMigration(
     companion object {
         private const val READER_TIMEOUT_MILLIS = 30_000L
 
-        fun create(context: Context, names: NativeLiveStoreNames, executor: Executor): NativeStartupMigration {
+        private val executor by lazy { Executors.newSingleThreadExecutor() }
+        private var appMigration: NativeStartupMigration? = null
+
+        @Synchronized
+        internal fun forApp(context: Context, names: NativeLiveStoreNames): NativeStartupMigration =
+            appMigration ?: create(context.applicationContext, names, executor).also { appMigration = it }
+
+        private fun create(context: Context, names: NativeLiveStoreNames, executor: Executor): NativeStartupMigration {
             val flag = AndroidProfileImportFlag(context, names)
             return NativeStartupMigration(
                 migration = TransactionalMigration(

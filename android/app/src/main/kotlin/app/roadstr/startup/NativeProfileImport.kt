@@ -145,7 +145,7 @@ object NativeProfileMapper {
                 inboxes[key.removePrefix(INBOX_PREFIX).lowercase()] = canonical
             } else {
                 if (value.toLongOrNull()?.let { it >= 0L } != true) throw ProfileImportException("activity")
-                cursors[key] = value
+                cursors[key.lowercase()] = value
             }
         }
         return inboxes to cursors

@@ -91,7 +91,7 @@ class NativePreferenceStoreTest {
     }
 
     @Test
-    fun `legacy import is strict typed bounded and ignores non-scalar values`() {
+    fun `legacy import keeps typed bounded scalar values`() {
         val imported = NativePreferenceSchema.importLegacy(
             mapOf(
                 "autoDark" to "true",
@@ -116,9 +116,7 @@ class NativePreferenceStoreTest {
         assertFalse(imported.containsKey("favorites"))
         assertFalse(imported.containsKey("searchHistory"))
         assertFalse(imported.containsKey("nwcUri"))
-        assertThrows(NativePreferenceCodecException::class.java) {
-            NativePreferenceSchema.importLegacy(mapOf("autoDark" to "1"))
-        }
+        assertTrue(NativePreferenceSchema.importLegacy(mapOf("autoDark" to "1")).isEmpty())
     }
 
     @Test
@@ -178,10 +176,25 @@ class NativePreferenceStoreTest {
     }
 
     @Test
+    fun `writes wait for the initial snapshot and invalid legacy keys are dropped individually`() =
+        withTempDirectory { directory ->
+            val store = FileNativePreferenceStore(directory)
+            assertFalse(store.apply(write(1, "language", NativeSettingsStoredValue.StringValue("de"))))
+            assertNull(store.read())
+
+            store.importSnapshot(snapshot(mapOf("language" to "it", "themeId" to "broken", "autoDark" to "true")))
+
+            assertEquals("it", store.settings().languageCode)
+            assertTrue(store.settings().autoDarkEnabled)
+            assertFalse(store.read()!!.values.containsKey("themeId"))
+        }
+
+    @Test
     fun `typed writes survive reopen and same UI revision can update multiple keys`() =
         withTempDirectory { directory ->
             val store = FileNativePreferenceStore(directory)
 
+            store.importSnapshot(snapshot(emptyMap()))
             assertTrue(store.apply(write(4, "language", NativeSettingsStoredValue.StringValue("de"))))
             assertTrue(store.apply(write(4, "autoDark", NativeSettingsStoredValue.BooleanValue(true))))
 
@@ -192,16 +205,19 @@ class NativePreferenceStoreTest {
         }
 
     @Test
-    fun `process-local revision fencing rejects stale callbacks without poisoning reopen`() =
+    fun `process-local revision fencing is shared when stores reopen the same path`() =
         withTempDirectory { directory ->
             val store = FileNativePreferenceStore(directory)
+            store.importSnapshot(snapshot(emptyMap()))
             assertTrue(store.apply(write(8, "language", NativeSettingsStoredValue.StringValue("it"))))
             assertFalse(store.apply(write(7, "language", NativeSettingsStoredValue.StringValue("de"))))
             assertEquals("it", store.settings().languageCode)
 
             val reopened = FileNativePreferenceStore(directory)
-            assertTrue(reopened.apply(write(0, "language", NativeSettingsStoredValue.StringValue("de"))))
-            assertEquals("de", reopened.settings().languageCode)
+            assertFalse(reopened.apply(write(0, "language", NativeSettingsStoredValue.StringValue("de"))))
+            assertEquals("it", reopened.settings().languageCode)
+            assertTrue(reopened.apply(write(9, "language", NativeSettingsStoredValue.StringValue("de"))))
+            assertEquals("de", store.settings().languageCode)
         }
 
     @Test
@@ -217,6 +233,7 @@ class NativePreferenceStoreTest {
     @Test
     fun `corrupt active file fails closed without replacing it`() = withTempDirectory { directory ->
         val store = FileNativePreferenceStore(directory)
+        store.importSnapshot(snapshot(emptyMap()))
         assertTrue(store.apply(write(1, "language", NativeSettingsStoredValue.StringValue("it"))))
         val active = File(directory, NATIVE_PREFERENCE_FILE)
         RandomAccessFile(active, "rw").use { file ->

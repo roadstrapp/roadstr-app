@@ -88,7 +88,7 @@ class FlutterLegacyEnvelopeTransport(
                     LegacyMigrationChannelContract.entrypointFunction,
                 ),
             )
-        } catch (_: RuntimeException) {
+        } catch (_: Throwable) {
             finish(LegacyEnvelopeTransportResult.Failed)
         }
     }
@@ -182,13 +182,13 @@ class FlutterLegacyEnvelopeTransport(
         if (!disposed.compareAndSet(false, true)) return
         try {
             channel?.setMethodCallHandler(null)
-        } catch (_: RuntimeException) {
+        } catch (_: Throwable) {
             // Continue destruction even if channel detachment fails.
         }
         channel = null
         try {
             engine?.destroy()
-        } catch (_: RuntimeException) {
+        } catch (_: Throwable) {
             // Disposal is best-effort after terminal success/failure.
         }
         engine = null

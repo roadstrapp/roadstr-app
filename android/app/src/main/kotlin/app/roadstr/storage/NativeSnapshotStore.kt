@@ -205,42 +205,34 @@ fun interface NativeSecretCommitmentVerifier {
     fun matches(expectedDigests: Map<String, String>): Boolean
 }
 
-/**
- * Transactional migration boundary for privacy-sensitive search history.
- *
- * The normalized legacy JSON is accepted only in memory. Implementations
- * persist an encrypted replacement and expose only a digest of its validated
- * ciphertext so the completion marker can bind the exact committed file.
- */
-interface NativeSearchHistoryMigrationStore {
-    fun stageLegacy(normalizedLegacyValue: String?)
+interface NativeMigrationStore {
     fun commitStaged()
-    fun verifyLegacy(normalizedLegacyValue: String?)
     fun committedCiphertextDigest(): ByteArray?
+    fun hasCommittedValue(): Boolean = committedCiphertextDigest() != null
+}
+
+/** Transactional encrypted migration boundary for search history. */
+interface NativeSearchHistoryMigrationStore : NativeMigrationStore {
+    fun stageLegacy(normalizedLegacyValue: String?)
+    fun verifyLegacy(normalizedLegacyValue: String?)
 }
 
 /** Transactional encrypted migration boundary for favorites and parking. */
-interface NativeSavedPlacesMigrationStore {
+interface NativeSavedPlacesMigrationStore : NativeMigrationStore {
     fun stageLegacy(favoritesValue: String?, parkingValue: String?)
-    fun commitStaged()
     fun verifyLegacy(favoritesValue: String?, parkingValue: String?)
-    fun committedCiphertextDigest(): ByteArray?
 }
 
 /** Transactional encrypted migration boundary for inboxes and relay cursors. */
-interface NativeActivityMigrationStore {
+interface NativeActivityMigrationStore : NativeMigrationStore {
     fun stageLegacy(values: Map<String, String>)
-    fun commitStaged()
     fun verifyLegacy(values: Map<String, String>)
-    fun committedCiphertextDigest(): ByteArray?
 }
 
 /** Transactional encrypted migration boundary for signed offline reports. */
-interface NativePendingReportMigrationStore {
+interface NativePendingReportMigrationStore : NativeMigrationStore {
     fun stageLegacy(normalizedLegacyValue: String?)
-    fun commitStaged()
     fun verifyLegacy(normalizedLegacyValue: String?)
-    fun committedCiphertextDigest(): ByteArray?
 }
 
 /**

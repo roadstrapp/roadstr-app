@@ -87,6 +87,88 @@ class FileNativePersistenceTest {
         }
 
     @Test
+    fun `a valid active record remains readable when backup cleanup fails`() =
+        withTempDirectory { directory ->
+            val original = NativeSnapshotRecordCodec.encode(snapshot())
+            val store = FileNativePublicSnapshotStore(directory)
+            store.stage(original)
+            store.commit()
+            val backup = File(directory, NATIVE_PUBLIC_SNAPSHOT_FILE + NATIVE_BACKUP_SUFFIX)
+            assertTrue(backup.mkdir())
+            File(backup, "blocks-cleanup").writeText("leftover")
+
+            assertArrayEquals(original, store.read())
+            assertTrue(backup.isDirectory)
+        }
+
+    @Test
+    fun `valid stage can replace two corrupt files`() = withTempDirectory { directory ->
+        val replacement = NativeSnapshotRecordCodec.encode(snapshot())
+        File(directory, NATIVE_PUBLIC_SNAPSHOT_FILE).writeText("bad active")
+        File(directory, NATIVE_PUBLIC_SNAPSHOT_FILE + NATIVE_BACKUP_SUFFIX).writeText("bad backup")
+        val store = FileNativePublicSnapshotStore(directory)
+
+        store.stage(replacement)
+        store.commit()
+
+        assertArrayEquals(replacement, store.read())
+    }
+
+    @Test
+    fun `a v1 completion marker seeds only a newly enabled store`() = withTempDirectory { directory ->
+        val publicStore = FileNativePublicSnapshotStore(directory)
+        val secretStore = MemorySecretStore()
+        assertEquals(MigrationOutcome.Migrated, migration(directory, publicStore, secretStore).run().outcome)
+        val original = requireNotNull(publicStore.read())
+        val oldMarker = "RSTRMIG1".toByteArray(Charsets.US_ASCII) +
+            java.security.MessageDigest.getInstance("SHA-256").digest(original)
+        File(directory, NATIVE_MIGRATION_MARKER_FILE).writeBytes(oldMarker)
+
+        val history = object : NativeSearchHistoryMigrationStore {
+            private var staged: String? = null
+            var committed: String? = null
+                private set
+
+            override fun stageLegacy(normalizedLegacyValue: String?) {
+                staged = normalizedLegacyValue
+            }
+
+            override fun commitStaged() {
+                committed = staged
+            }
+
+            override fun verifyLegacy(normalizedLegacyValue: String?) {
+                assertEquals(normalizedLegacyValue, committed)
+            }
+
+            override fun committedCiphertextDigest(): ByteArray? = committed?.let { ByteArray(32) }
+        }
+        val historyValue = """["{\"label\":\"Original\",\"lat\":45.0,\"lon\":9.0}"]"""
+        val marker = FileSnapshotBoundMigrationMarker(directory, publicStore, secretStore, history)
+        var legacyReads = 0
+        val upgrade = TransactionalMigration(
+            reader = LegacySnapshotReader {
+                legacyReads++
+                snapshot("de").copy(
+                    ordinaryValues = mapOf(
+                        "language" to "de",
+                        "searchHistory" to historyValue,
+                    ),
+                )
+            },
+            writer = CompositeNativeSnapshotWriter(publicStore, secretStore, history),
+            marker = marker,
+            identityVerifier = { PUBLIC_KEY },
+        )
+
+        assertEquals(MigrationOutcome.AlreadyComplete, upgrade.run().outcome)
+        assertArrayEquals(original, publicStore.read())
+        assertEquals(historyValue, history.committed)
+        assertEquals(MigrationOutcome.AlreadyComplete, upgrade.run().outcome)
+        assertEquals(1, legacyReads)
+    }
+
+    @Test
     fun `completion marker survives reopen and prevents a second legacy read`() =
         withTempDirectory { directory ->
             val publicStore = FileNativePublicSnapshotStore(directory)

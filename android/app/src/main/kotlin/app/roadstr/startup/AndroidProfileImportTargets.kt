@@ -49,7 +49,7 @@ internal class AndroidProfileImportTargets(
         writeActivity(profile)
         check(history.write(profile.searchHistory)) { "history" }
         writeIdentity(profile.identity)
-        if (profile.loginDropped) identity.noteLoginReset()
+        if (profile.loginDropped) check(identity.noteLoginReset()) { "login reset notice" }
     }
 
     override fun mismatches(profile: ImportedProfile): List<String> = buildList {

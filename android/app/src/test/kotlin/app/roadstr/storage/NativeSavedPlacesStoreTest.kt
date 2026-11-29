@@ -123,7 +123,7 @@ class NativeSavedPlacesStoreTest {
         }
 
     @Test
-    fun `stale revisions are rejected locally and reset only after reopen`() =
+    fun `stale revisions are rejected across instances sharing a file`() =
         withTempDirectory { directory ->
             runBlocking {
                 val store = store(directory)
@@ -132,7 +132,8 @@ class NativeSavedPlacesStoreTest {
                 assertFalse(store.upsert(7, place("Stale", "", 44.0, 8.0)))
 
                 val reopened = store(directory)
-                assertTrue(reopened.upsert(0, place("Fresh", "", 43.0, 7.0)))
+                assertFalse(reopened.upsert(0, place("Stale", "", 43.0, 7.0)))
+                assertTrue(reopened.upsert(9, place("Fresh", "", 43.0, 7.0)))
                 assertEquals(listOf("Casa", "Fresh"), reopened.load()?.favorites?.map { it.label })
             }
         }
@@ -192,7 +193,7 @@ class NativeSavedPlacesStoreTest {
         }
 
     @Test
-    fun `migration removes saved coordinates from public bytes and binds ciphertext`() =
+    fun `migration removes saved coordinates from public bytes and preserves subsequent edits`() =
         withTempDirectory { directory ->
             val favorites = NativeSavedPlacesProtocol.encodeStoredFavorites(
                 listOf(place("Private place", "Hidden address", 45.0, 9.0)),
@@ -230,11 +231,11 @@ class NativeSavedPlacesStoreTest {
             assertFalse(publicText.contains("Hidden address"))
 
             runBlocking { savedStore.upsert(0, place("Changed", "", 43.0, 7.0)) }
-            assertFalse(marker.isComplete())
-            assertEquals(MigrationOutcome.Migrated, migration.run().outcome)
+            assertTrue(marker.isComplete())
+            assertEquals(MigrationOutcome.AlreadyComplete, migration.run().outcome)
             assertTrue(marker.isComplete())
             assertEquals(
-                listOf("Private place"),
+                listOf("Private place", "Changed"),
                 runBlocking { savedStore.load() }?.favorites?.map { it.label },
             )
         }

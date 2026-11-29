@@ -19,6 +19,9 @@ interface NativeSnapshotWriter {
 interface MigrationMarker {
     fun isComplete(): Boolean
     fun markComplete()
+
+    /** Upgrades a previously committed migration without staging the entire profile again. */
+    fun upgradeCompletedMigration(readLegacy: () -> LegacyStorageSnapshot?): Boolean = false
 }
 
 enum class MigrationOutcome {
@@ -47,7 +50,13 @@ class TransactionalMigration(
     private val identityVerifier: IdentityVerifier,
 ) {
     fun run(): MigrationResult {
-        if (marker.isComplete()) return MigrationResult(MigrationOutcome.AlreadyComplete)
+        try {
+            if (marker.isComplete() || marker.upgradeCompletedMigration(::readValidatedLegacy)) {
+                return MigrationResult(MigrationOutcome.AlreadyComplete)
+            }
+        } catch (_: RuntimeException) {
+            return MigrationResult(MigrationOutcome.Failed, "Native migration upgrade failed")
+        }
 
         val snapshot = try {
             reader.read()
@@ -70,5 +79,13 @@ class TransactionalMigration(
         } catch (error: RuntimeException) {
             MigrationResult(MigrationOutcome.Failed, "Native migration failed: ${error.message}")
         }
+    }
+
+    private fun readValidatedLegacy(): LegacyStorageSnapshot? {
+        val snapshot = reader.read() ?: return null
+        check(LegacyStorageValidator.validate(snapshot, identityVerifier).valid) {
+            "Legacy snapshot is invalid"
+        }
+        return snapshot
     }
 }

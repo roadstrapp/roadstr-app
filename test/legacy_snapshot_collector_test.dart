@@ -129,23 +129,23 @@ void main() {
     }
   });
 
-  test('collector fails closed on unknown Hive and secure keys', () async {
-    await _withPlainHiveBox({'future_key': _SecretObject.secret}, (box) async {
-      await expectLater(
-        LegacySnapshotCollector().collect(
-          settingsBox: box,
-          readSecureValues: () async => const {},
-        ),
-        throwsA(
-          isA<LegacySnapshotCollectionException>().having(
-            (error) => error.message,
-            'message',
-            isNot(contains(_SecretObject.secret)),
-          ),
-        ),
+  test('collector ignores obsolete Hive keys and keeps known settings', () async {
+    await _withPlainHiveBox({
+      'language': 'it',
+      'future_key': _SecretObject.secret,
+      'nostr_priv_hex': _SecretObject.secret,
+    }, (box) async {
+      final snapshot = await LegacySnapshotCollector().collect(
+        settingsBox: box,
+        readSecureValues: () async => const {},
       );
-    });
 
+      expect(snapshot.ordinaryValues, {'language': 'it'});
+      expect(box.get('future_key'), _SecretObject.secret);
+    });
+  });
+
+  test('collector fails closed on unknown secure keys and invalid input', () async {
     await _withPlainHiveBox({'language': 'it'}, (box) async {
       await expectLater(
         LegacySnapshotCollector().collect(

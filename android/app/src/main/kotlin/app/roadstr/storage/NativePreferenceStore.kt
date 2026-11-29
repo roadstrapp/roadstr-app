@@ -139,9 +139,9 @@ object NativePreferenceSchema {
 
     fun importLegacy(values: Map<String, String>): Map<String, NativeSettingsStoredValue> {
         val imported = TreeMap<String, NativeSettingsStoredValue>()
-        try {
-            for (key in keys) {
-                val raw = values[key] ?: continue
+        for (key in keys) {
+            val raw = values[key] ?: continue
+            try {
                 val value = when (kind(key)) {
                     NativePreferenceKind.BooleanValue -> NativeSettingsStoredValue.BooleanValue(
                         when (raw) {
@@ -162,11 +162,11 @@ object NativePreferenceSchema {
                 }
                 validate(key, value)
                 imported[key] = value
+            } catch (_: NativePreferenceCodecException) {
+                continue
+            } catch (_: NumberFormatException) {
+                continue
             }
-        } catch (error: NativePreferenceCodecException) {
-            throw error
-        } catch (_: RuntimeException) {
-            throw NativePreferenceCodecException("Legacy preference value is invalid")
         }
         return Collections.unmodifiableMap(imported)
     }
@@ -415,8 +415,7 @@ enum class NativePreferenceImportOutcome {
  * atomic replace/reopen verification. It never accepts protected aliases.
  */
 class FileNativePreferenceStore(directory: File) {
-    private val lock = Any()
-    private var acceptedUiRevision = -1L
+    private val lock = NativeFileStoreAccess.forPath(directory, NATIVE_PREFERENCE_FILE)
     private val file = RecoverableAtomicFile(
         directory = directory,
         fileName = NATIVE_PREFERENCE_FILE,
@@ -437,14 +436,10 @@ class FileNativePreferenceStore(directory: File) {
 
     fun apply(write: NativeSettingsWrite): Boolean = synchronized(lock) {
         require(write.revision >= 0) { "Settings write revision must be non-negative" }
-        if (write.revision < acceptedUiRevision) return false
+        if (write.revision < lock.acceptedUiRevision) return false
         NativePreferenceSchema.validate(write.storageKey, write.value)
-        val current = readUnlocked() ?: NativePreferenceRecord(
-            NativePreferenceRecord.CURRENT_SCHEMA_VERSION,
-            0,
-            emptyMap(),
-        )
-        if (write.revision == acceptedUiRevision && current.values[write.storageKey] == write.value) {
+        val current = readUnlocked() ?: return false
+        if (write.revision == lock.acceptedUiRevision && current.values[write.storageKey] == write.value) {
             return true
         }
         val updated = TreeMap(current.values)
@@ -456,7 +451,7 @@ class FileNativePreferenceStore(directory: File) {
                 updated,
             ),
         )
-        acceptedUiRevision = write.revision
+        lock.acceptedUiRevision = write.revision
         true
     }
 

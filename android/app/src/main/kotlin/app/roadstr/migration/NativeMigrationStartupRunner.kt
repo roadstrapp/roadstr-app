@@ -1,6 +1,7 @@
 package app.roadstr.migration
 
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 enum class NativeMigrationRunnerState {
@@ -34,8 +35,10 @@ class NativeMigrationStartupRunner(
             return false
         }
 
+        val workerStarted = AtomicBoolean(false)
         try {
             executor.execute {
+                workerStarted.set(true)
                 val result = try {
                     runtime.run()
                 } catch (_: RuntimeException) {
@@ -54,7 +57,8 @@ class NativeMigrationStartupRunner(
                 callback(result)
             }
             return true
-        } catch (_: RuntimeException) {
+        } catch (error: RuntimeException) {
+            if (workerStarted.get()) throw error
             state.set(NativeMigrationRunnerState.Idle)
             callback(
                 MigrationResult(

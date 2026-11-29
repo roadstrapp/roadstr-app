@@ -9,6 +9,9 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -94,6 +97,37 @@ class NativePendingReportStoreTest {
     }
 
     @Test
+    fun `publishing runs separately from UI revisions and keeps enqueues through another instance`() =
+        withTempDirectory { directory ->
+            runBlocking {
+                val first = store(directory)
+                val second = store(directory)
+                first.initializeEmptyForNewInstall()
+                first.enqueue(8, event("original"), 200)
+                assertFalse(second.enqueue(7, event("stale"), 200))
+                val publishing = CompletableDeferred<Unit>()
+                val release = CountDownLatch(1)
+                val flushing = async {
+                    first.flush(0, now = 100, verify = { true }, publish = {
+                        publishing.complete(Unit)
+                        release.await(5, TimeUnit.SECONDS)
+                    })
+                }
+
+                try {
+                    kotlinx.coroutines.withTimeout(2_000) {
+                        publishing.await()
+                        assertTrue(second.enqueue(9, event("new"), 200))
+                    }
+                } finally {
+                    release.countDown()
+                }
+                assertEquals(listOf("original"), flushing.await().attemptedIds)
+                assertEquals(listOf("new"), second.load().map { it.id })
+            }
+        }
+
+    @Test
     fun `concurrent enqueues serialize without loss`() = withTempDirectory { directory ->
         runBlocking {
             val store = store(directory)
@@ -164,7 +198,7 @@ class NativePendingReportStoreTest {
         }
 
     @Test
-    fun `migration removes reports from public bytes and marker binds ciphertext`() =
+    fun `migration removes reports from public bytes and preserves subsequent edits`() =
         withTempDirectory { directory ->
             val raw = outer(row("signed-private-report", 200))
             val snapshot = LegacyStorageSnapshot(
@@ -205,15 +239,15 @@ class NativePendingReportStoreTest {
             assertTrue(
                 File(directory, NATIVE_MIGRATION_MARKER_FILE).readBytes()
                     .take(8).toByteArray()
-                    .contentEquals("RSTRMIG5".toByteArray(Charsets.US_ASCII)),
+                    .contentEquals("RSTRMIG6".toByteArray(Charsets.US_ASCII)),
             )
 
             runBlocking { pendingStore.enqueue(0, event("changed"), 300) }
-            assertFalse(marker.isComplete())
-            assertEquals(MigrationOutcome.Migrated, migration.run().outcome)
+            assertTrue(marker.isComplete())
+            assertEquals(MigrationOutcome.AlreadyComplete, migration.run().outcome)
             assertTrue(marker.isComplete())
             assertEquals(
-                listOf("signed-private-report"),
+                listOf("signed-private-report", "changed"),
                 runBlocking { pendingStore.load() }.map { it.id },
             )
         }

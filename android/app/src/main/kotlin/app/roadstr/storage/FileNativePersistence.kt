@@ -1,12 +1,16 @@
 package app.roadstr.storage
 
+import app.roadstr.core.search.SearchHistoryProtocol
 import app.roadstr.migration.LegacySnapshotLimits
+import app.roadstr.migration.LegacyStorageContract
+import app.roadstr.migration.LegacyStorageSnapshot
 import app.roadstr.migration.MigrationMarker
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.sync.Mutex
 
 internal const val NATIVE_PUBLIC_SNAPSHOT_FILE = "native_snapshot_v1.bin"
 internal const val NATIVE_MIGRATION_MARKER_FILE = "native_snapshot_v1.complete"
@@ -14,6 +18,19 @@ internal const val NATIVE_STAGE_SUFFIX = ".stage"
 internal const val NATIVE_BACKUP_SUFFIX = ".backup"
 
 class NativePersistenceException(message: String) : IllegalStateException(message)
+
+internal class NativeFileStoreAccess {
+    var acceptedUiRevision = -1L
+    val flushMutex by lazy { Mutex() }
+
+    companion object {
+        private val stores = HashMap<String, NativeFileStoreAccess>()
+
+        @Synchronized
+        fun forPath(directory: File, fileName: String): NativeFileStoreAccess =
+            stores.getOrPut(File(directory, fileName).canonicalPath, ::NativeFileStoreAccess)
+    }
+}
 
 /**
  * App-private, recoverable single-file replacement.
@@ -59,11 +76,13 @@ internal class RecoverableAtomicFile(
         if (!stage.isFile) fail("Native persistence has no staged value")
         readValidated(stage)
 
-        // Resolve only ambiguous crash state here. An active-only value may be
-        // corrupt, but a fresh valid stage is still allowed to replace it.
-        if (active.exists() && backup.exists()) recoverAndRead()
-        if (!active.exists() && backup.exists()) recoverAndRead()
-        if (backup.exists()) fail("Native persistence recovery is incomplete")
+        if (backup.exists()) {
+            if (readIfValid(active) == null && readIfValid(backup) != null) {
+                restoreBackup()
+            } else if (!backup.delete()) {
+                fail("Native persistence backup cleanup failed")
+            }
+        }
 
         val hadActive = active.exists()
         if (hadActive && !active.isFile) fail("Native persistence active value is invalid")
@@ -90,6 +109,8 @@ internal class RecoverableAtomicFile(
         }
     }
 
+    fun hasCommittedValue(): Boolean = active.exists() || backup.exists()
+
     fun read(): ByteArray? = guarded("Native persistence read failed") {
         ensureDirectory()
         recoverAndRead()
@@ -102,22 +123,23 @@ internal class RecoverableAtomicFile(
             if (!backup.renameTo(active)) fail("Native persistence recovery failed")
             return recovered
         }
-        if (!active.isFile) fail("Native persistence active value is invalid")
         if (!backup.exists()) return readValidated(active)
-        if (!backup.isFile) fail("Native persistence backup value is invalid")
 
-        return try {
-            val current = readValidated(active)
-            if (!backup.delete()) fail("Native persistence backup cleanup failed")
-            current
-        } catch (_: Exception) {
-            val previous = readValidated(backup)
-            if (!active.delete() && active.exists()) {
-                fail("Native persistence rollback failed")
-            }
-            if (!backup.renameTo(active)) fail("Native persistence rollback failed")
-            previous
+        val current = readIfValid(active)
+        if (current != null) {
+            // The validated active value remains authoritative even if stale backup cleanup fails.
+            backup.delete()
+            return current
         }
+        val previous = readValidated(backup)
+        restoreBackup()
+        return previous
+    }
+
+    private fun readIfValid(file: File): ByteArray? = try {
+        readValidated(file)
+    } catch (_: Exception) {
+        null
     }
 
     private fun restoreBackup() {
@@ -196,11 +218,8 @@ class FileNativePublicSnapshotStore(directory: File) : NativePublicSnapshotStore
 }
 
 /**
- * Durable completion marker bound to the exact committed public record.
- *
- * Protected values are verified by [CompositeNativeSnapshotWriter] before
- * this marker is written. Reopen also requires the protected store to match
- * the commitments in the public record; raw values never enter this marker.
+ * Completion is bound to the verified public record. The encrypted stores may be edited after
+ * migration, so their contents are checked when sealing the marker and excluded from its digest.
  */
 class FileSnapshotBoundMigrationMarker(
     directory: File,
@@ -211,219 +230,154 @@ class FileSnapshotBoundMigrationMarker(
     private val activityVerifier: NativeActivityMigrationStore? = null,
     private val pendingReportVerifier: NativePendingReportMigrationStore? = null,
 ) : MigrationMarker {
-    private val markerMagic = when {
-        pendingReportVerifier != null -> MAGIC_V5
-        activityVerifier != null -> MAGIC_V4
-        savedPlacesVerifier != null -> MAGIC_V3
-        searchHistoryVerifier != null -> MAGIC_V2
-        else -> MAGIC_V1
-    }
+    private val stores = listOfNotNull(
+        searchHistoryVerifier?.let { HISTORY to it },
+        savedPlacesVerifier?.let { SAVED_PLACES to it },
+        activityVerifier?.let { ACTIVITY to it },
+        pendingReportVerifier?.let { PENDING_REPORTS to it },
+    )
+    private val configuredStores = stores.fold(0) { mask, (bit, _) -> mask or bit }
     private val marker = RecoverableAtomicFile(
         directory = directory,
         fileName = NATIVE_MIGRATION_MARKER_FILE,
         maxBytes = MARKER_BYTES,
-        validator = { validateMarker(it, markerMagic) },
+        validator = { markerVersion(it) },
     )
 
-    override fun isComplete(): Boolean {
-        return try {
-            val markerBytes = marker.read() ?: return false
-            val publicBytes = publicStore.read() ?: return false
-            val publicRecord = NativeSnapshotRecordCodec.decode(publicBytes)
-            val historyDigest = searchHistoryVerifier?.committedCiphertextDigest()
-            if (searchHistoryVerifier != null && historyDigest == null) return false
-            val savedPlacesDigest = savedPlacesVerifier?.committedCiphertextDigest()
-            if (savedPlacesVerifier != null && savedPlacesDigest == null) return false
-            val activityDigest = activityVerifier?.committedCiphertextDigest()
-            if (activityVerifier != null && activityDigest == null) return false
-            val pendingReportDigest = pendingReportVerifier?.committedCiphertextDigest()
-            if (pendingReportVerifier != null && pendingReportDigest == null) return false
-            markerMatches(
-                markerBytes,
-                publicBytes,
-                historyDigest,
-                savedPlacesDigest,
-                activityDigest,
-                pendingReportDigest,
-                markerMagic,
-            ) &&
-                secretVerifier.matches(publicRecord.secureValueDigests)
-        } catch (_: RuntimeException) {
+    override fun isComplete(): Boolean = try {
+        val bytes = marker.read()
+        if (bytes == null || markerVersion(bytes) != 6) {
             false
+        } else {
+            val storedStores = bytes.last().toInt()
+            (storedStores and configuredStores) == configuredStores && verifiedPublic(bytes) != null
         }
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    override fun upgradeCompletedMigration(readLegacy: () -> LegacyStorageSnapshot?): Boolean {
+        val bytes = try {
+            marker.read()
+        } catch (_: RuntimeException) {
+            return false
+        } ?: return false
+        val publicBytes = verifiedPublic(bytes) ?: return false
+        val previousStores = when (markerVersion(bytes)) {
+            2 -> HISTORY
+            3 -> SAVED_PLACES
+            4 -> ACTIVITY
+            5 -> PENDING_REPORTS
+            6 -> bytes.last().toInt()
+            else -> 0
+        }
+        val missingStores = stores.filter { (bit, store) ->
+            previousStores and bit == 0 && !store.hasCommittedValue()
+        }
+        if (missingStores.isNotEmpty()) {
+            val legacy = readLegacy()?.ordinaryValues.orEmpty()
+            for ((bit, store) in missingStores) importMissingStore(bit, store, legacy)
+        }
+        seal(publicBytes, previousStores or configuredStores)
+        return true
     }
 
     override fun markComplete() {
-        try {
-            val publicBytes = publicStore.read()
-                ?: throw NativePersistenceException("Native public snapshot is unavailable")
-            NativeSnapshotRecordCodec.decode(publicBytes)
-            val historyDigest = searchHistoryVerifier?.committedCiphertextDigest()
-            if (searchHistoryVerifier != null && historyDigest == null) {
-                throw NativePersistenceException("Native search history is unavailable")
-            }
-            val savedPlacesDigest = savedPlacesVerifier?.committedCiphertextDigest()
-            if (savedPlacesVerifier != null && savedPlacesDigest == null) {
-                throw NativePersistenceException("Native saved places are unavailable")
-            }
-            val activityDigest = activityVerifier?.committedCiphertextDigest()
-            if (activityVerifier != null && activityDigest == null) {
-                throw NativePersistenceException("Native activity is unavailable")
-            }
-            val pendingReportDigest = pendingReportVerifier?.committedCiphertextDigest()
-            if (pendingReportVerifier != null && pendingReportDigest == null) {
-                throw NativePersistenceException("Native pending reports are unavailable")
-            }
-            marker.stage(
-                markerFor(
-                    publicBytes,
-                    historyDigest,
-                    savedPlacesDigest,
-                    activityDigest,
-                    pendingReportDigest,
-                    markerMagic,
-                ),
-            )
-            marker.commit()
-            if (!isComplete()) {
-                throw NativePersistenceException("Native migration marker verification failed")
-            }
-        } catch (error: NativePersistenceException) {
-            throw error
+        val publicBytes = publicStore.read()
+            ?: throw NativePersistenceException("Native public snapshot is unavailable")
+        val record = NativeSnapshotRecordCodec.decode(publicBytes)
+        if (!secretVerifier.matches(record.secureValueDigests) ||
+            stores.any { (_, store) -> store.committedCiphertextDigest() == null }
+        ) throw NativePersistenceException("Committed native migration data is unavailable")
+        seal(publicBytes, configuredStores)
+    }
+
+    private fun verifiedPublic(bytes: ByteArray): ByteArray? {
+        val publicBytes = try {
+            publicStore.read()
         } catch (_: RuntimeException) {
-            throw NativePersistenceException("Native migration marker write failed")
+            return null
+        } ?: return null
+        val record = try {
+            NativeSnapshotRecordCodec.decode(publicBytes)
+        } catch (_: RuntimeException) {
+            return null
+        }
+        // Versions 2–5 included mutable ciphertext in the digest. After a normal edit
+        // the old digest cannot be reproduced. The record has its own checksum and the
+        // protected commitments still prove that both halves of the import were written.
+        val version = markerVersion(bytes)
+        if (version == 1 || version == 6) {
+            val saved = bytes.copyOfRange(MAGIC_SIZE, LEGACY_MARKER_BYTES)
+            val expected = if (version == 6) {
+                sealedDigest(publicBytes, bytes.last())
+            } else {
+                sha256(publicBytes)
+            }
+            if (!MessageDigest.isEqual(saved, expected)) return null
+        }
+        return publicBytes.takeIf { secretVerifier.matches(record.secureValueDigests) }
+    }
+
+    private fun importMissingStore(bit: Int, store: NativeMigrationStore, legacy: Map<String, String>) {
+        when (bit) {
+            HISTORY -> (store as NativeSearchHistoryMigrationStore).run {
+                val value = legacy[SearchHistoryProtocol.STORAGE_KEY]
+                stageLegacy(value)
+                commitStaged()
+                verifyLegacy(value)
+            }
+            SAVED_PLACES -> (store as NativeSavedPlacesMigrationStore).run {
+                val favorites = legacy[NativeSnapshotRecord.SAVED_FAVORITES_KEY]
+                val parking = legacy[NativeSnapshotRecord.SAVED_PARKING_KEY]
+                stageLegacy(favorites, parking)
+                commitStaged()
+                verifyLegacy(favorites, parking)
+            }
+            ACTIVITY -> (store as NativeActivityMigrationStore).run {
+                val values = legacy.filterKeys(LegacyStorageContract::isDynamicKey)
+                stageLegacy(values)
+                commitStaged()
+                verifyLegacy(values)
+            }
+            PENDING_REPORTS -> (store as NativePendingReportMigrationStore).run {
+                val value = legacy[NativeSnapshotRecord.PENDING_REPORTS_KEY]
+                stageLegacy(value)
+                commitStaged()
+                verifyLegacy(value)
+            }
         }
     }
 
+    private fun seal(publicBytes: ByteArray, stores: Int) {
+        val mask = stores.toByte()
+        marker.stage("RSTRMIG6".toByteArray(Charsets.US_ASCII) + sealedDigest(publicBytes, mask) + mask)
+        marker.commit()
+    }
+
     private companion object {
-        val MAGIC_V1 = "RSTRMIG1".toByteArray(Charsets.US_ASCII)
-        val MAGIC_V2 = "RSTRMIG2".toByteArray(Charsets.US_ASCII)
-        val MAGIC_V3 = "RSTRMIG3".toByteArray(Charsets.US_ASCII)
-        val MAGIC_V4 = "RSTRMIG4".toByteArray(Charsets.US_ASCII)
-        val MAGIC_V5 = "RSTRMIG5".toByteArray(Charsets.US_ASCII)
-        val HISTORY_DIGEST_DOMAIN =
-            "roadstr-native-migration-history-v1".toByteArray(Charsets.US_ASCII)
-        val SAVED_PLACES_DIGEST_DOMAIN =
-            "roadstr-native-migration-saved-places-v1".toByteArray(Charsets.US_ASCII)
-        val ACTIVITY_DIGEST_DOMAIN =
-            "roadstr-native-migration-activity-v1".toByteArray(Charsets.US_ASCII)
-        val PENDING_REPORT_DIGEST_DOMAIN =
-            "roadstr-native-migration-pending-reports-v1".toByteArray(Charsets.US_ASCII)
-        const val DIGEST_BYTES = 32
-        val MARKER_BYTES = MAGIC_V1.size + DIGEST_BYTES
+        const val HISTORY = 1
+        const val SAVED_PLACES = 2
+        const val ACTIVITY = 4
+        const val PENDING_REPORTS = 8
+        const val MAGIC_SIZE = 8
+        const val LEGACY_MARKER_BYTES = MAGIC_SIZE + 32
+        const val MARKER_BYTES = LEGACY_MARKER_BYTES + 1
 
-        fun validateMarker(bytes: ByteArray, magic: ByteArray) {
-            if (bytes.size != MARKER_BYTES ||
-                !MessageDigest.isEqual(magic, bytes.copyOfRange(0, magic.size))
-            ) {
-                throw NativePersistenceException("Native migration marker is invalid")
+        fun markerVersion(bytes: ByteArray): Int {
+            val magic = bytes.take(MAGIC_SIZE).toByteArray().toString(Charsets.US_ASCII)
+            return when {
+                bytes.size == LEGACY_MARKER_BYTES && magic in LEGACY_MAGICS -> magic.last().digitToInt()
+                bytes.size == MARKER_BYTES && magic == "RSTRMIG6" && bytes.last().toInt() in 0..15 -> 6
+                else -> throw NativePersistenceException("Native migration marker is invalid")
             }
         }
 
-        fun markerFor(
-            publicBytes: ByteArray,
-            historyDigest: ByteArray?,
-            savedPlacesDigest: ByteArray?,
-            activityDigest: ByteArray?,
-            pendingReportDigest: ByteArray?,
-            magic: ByteArray,
-        ): ByteArray {
-            val digest = markerDigest(
-                publicBytes,
-                historyDigest,
-                savedPlacesDigest,
-                activityDigest,
-                pendingReportDigest,
-            )
-            return ByteArray(MARKER_BYTES).also { result ->
-                magic.copyInto(result)
-                digest.copyInto(result, destinationOffset = magic.size)
-            }
-        }
+        val LEGACY_MAGICS = (1..5).map { "RSTRMIG$it" }.toSet()
 
-        fun markerMatches(
-            markerBytes: ByteArray,
-            publicBytes: ByteArray,
-            historyDigest: ByteArray?,
-            savedPlacesDigest: ByteArray?,
-            activityDigest: ByteArray?,
-            pendingReportDigest: ByteArray?,
-            magic: ByteArray,
-        ): Boolean {
-            validateMarker(markerBytes, magic)
-            val storedDigest = markerBytes.copyOfRange(magic.size, MARKER_BYTES)
-            val actualDigest = markerDigest(
-                publicBytes,
-                historyDigest,
-                savedPlacesDigest,
-                activityDigest,
-                pendingReportDigest,
-            )
-            return MessageDigest.isEqual(storedDigest, actualDigest)
-        }
+        fun sha256(bytes: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(bytes)
 
-        fun markerDigest(
-            publicBytes: ByteArray,
-            historyDigest: ByteArray?,
-            savedPlacesDigest: ByteArray?,
-            activityDigest: ByteArray?,
-            pendingReportDigest: ByteArray?,
-        ): ByteArray {
-            if (historyDigest == null && savedPlacesDigest == null &&
-                activityDigest == null && pendingReportDigest == null
-            ) {
-                return MessageDigest.getInstance("SHA-256").digest(publicBytes)
-            }
-            if (historyDigest != null && historyDigest.size != DIGEST_BYTES) {
-                throw NativePersistenceException("Native search history digest is invalid")
-            }
-            if (savedPlacesDigest != null && savedPlacesDigest.size != DIGEST_BYTES) {
-                throw NativePersistenceException("Native saved-places digest is invalid")
-            }
-            if (activityDigest != null && activityDigest.size != DIGEST_BYTES) {
-                throw NativePersistenceException("Native activity digest is invalid")
-            }
-            if (pendingReportDigest != null && pendingReportDigest.size != DIGEST_BYTES) {
-                throw NativePersistenceException("Native pending-report digest is invalid")
-            }
-            if (pendingReportDigest != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                digest.update(PENDING_REPORT_DIGEST_DOMAIN)
-                digest.update(publicBytes)
-                digest.update(if (historyDigest == null) 0 else 1)
-                historyDigest?.let(digest::update)
-                digest.update(if (savedPlacesDigest == null) 0 else 1)
-                savedPlacesDigest?.let(digest::update)
-                digest.update(if (activityDigest == null) 0 else 1)
-                activityDigest?.let(digest::update)
-                digest.update(pendingReportDigest)
-                return digest.digest()
-            }
-            if (activityDigest != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                digest.update(ACTIVITY_DIGEST_DOMAIN)
-                digest.update(publicBytes)
-                digest.update(if (historyDigest == null) 0 else 1)
-                historyDigest?.let(digest::update)
-                digest.update(if (savedPlacesDigest == null) 0 else 1)
-                savedPlacesDigest?.let(digest::update)
-                digest.update(activityDigest)
-                return digest.digest()
-            }
-            if (savedPlacesDigest == null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                digest.update(HISTORY_DIGEST_DOMAIN)
-                digest.update(publicBytes)
-                digest.update(requireNotNull(historyDigest))
-                return digest.digest()
-            }
-            val digest = MessageDigest.getInstance("SHA-256")
-            digest.update(SAVED_PLACES_DIGEST_DOMAIN)
-            digest.update(publicBytes)
-            digest.update(if (historyDigest == null) 0 else 1)
-            historyDigest?.let(digest::update)
-            digest.update(savedPlacesDigest)
-            return digest.digest()
-        }
+        fun sealedDigest(bytes: ByteArray, mask: Byte): ByteArray =
+            MessageDigest.getInstance("SHA-256").apply { update(mask) }.digest(bytes)
     }
 }

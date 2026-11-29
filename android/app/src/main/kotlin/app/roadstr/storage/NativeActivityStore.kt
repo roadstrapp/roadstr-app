@@ -348,8 +348,7 @@ class FileNativeActivityStore internal constructor(
         keyAlias: String = DEFAULT_KEY_ALIAS,
     ) : this(paths.rootDirectory, AndroidKeystoreAead(keyAlias), Dispatchers.IO)
 
-    private val operationLock = Any()
-    private var acceptedUiRevision = -1L
+    private val operationLock = NativeFileStoreAccess.forPath(directory, NATIVE_ACTIVITY_FILE)
     private val persistenceCodec = NativeActivityPersistenceCodec(aead)
     private val file = RecoverableAtomicFile(
         directory = directory,
@@ -445,6 +444,8 @@ class FileNativeActivityStore internal constructor(
         }
     }
 
+    override fun hasCommittedValue(): Boolean = synchronized(operationLock) { file.hasCommittedValue() }
+
     override fun committedCiphertextDigest(): ByteArray? = synchronized(operationLock) {
         try {
             val encrypted = file.read() ?: return@synchronized null
@@ -467,12 +468,12 @@ class FileNativeActivityStore internal constructor(
     ): Boolean = withContext(ioDispatcher) {
         synchronized(operationLock) {
             require(revision >= 0) { "Activity revision must be non-negative" }
-            if (revision < acceptedUiRevision) return@synchronized false
+            if (revision < operationLock.acceptedUiRevision) return@synchronized false
             val current = readOptional()
                 ?: throw NativeActivityStoreException("Native activity store is not initialized")
             val updated = transform(current) ?: return@synchronized false
             if (updated.identities != current.identities) persist(updated)
-            acceptedUiRevision = revision
+            operationLock.acceptedUiRevision = revision
             true
         }
     }

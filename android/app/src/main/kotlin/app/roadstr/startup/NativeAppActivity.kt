@@ -22,7 +22,6 @@ import app.roadstr.roadtest.NativeNavigationRuntime
 import app.roadstr.roadtest.NativeRoadTestActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -46,7 +45,7 @@ class NativeAppActivity : NativeRoadTestActivity() {
     override fun releaseRuntime(runtime: NativeNavigationRuntime) = NativeGuidanceRuntimeHolder.release(runtime)
 
     private val startup by lazy(LazyThreadSafetyMode.NONE) {
-        NativeStartupMigration.create(applicationContext, storeNames, Executors.newSingleThreadExecutor())
+        NativeStartupMigration.forApp(applicationContext, storeNames)
     }
 
     // Android 13+ shows the trip's notification only if the person allowed notifications. Asked once, when

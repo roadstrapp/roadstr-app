@@ -120,7 +120,7 @@ class NativeActivityStoreTest {
         }
 
     @Test
-    fun `stale revisions are local and mutation requires initialization`() =
+    fun `revisions are shared per file and mutation requires initialization`() =
         withTempDirectory { directory ->
             runBlocking {
                 val original = store(directory)
@@ -136,7 +136,8 @@ class NativeActivityStoreTest {
                 assertFalse(original.record(7, PUBKEY_ONE, zap(2)))
 
                 val reopened = store(directory)
-                assertTrue(reopened.record(0, PUBKEY_ONE, zap(2)))
+                assertFalse(reopened.record(0, PUBKEY_ONE, zap(2)))
+                assertTrue(reopened.record(9, PUBKEY_ONE, zap(2)))
                 assertEquals(2, reopened.loadIdentity(PUBKEY_ONE)?.items?.size)
             }
         }
@@ -176,7 +177,7 @@ class NativeActivityStoreTest {
         }
 
     @Test
-    fun `migration removes activity from public bytes and binds exact ciphertext`() =
+    fun `migration removes activity from public bytes and preserves subsequent edits`() =
         withTempDirectory { directory ->
             val values = mapOf(
                 "activity_inbox_$PUBKEY_ONE" to NativeActivityInboxProtocol.encodeNormalized(
@@ -217,17 +218,17 @@ class NativeActivityStoreTest {
             val publicBytes = requireNotNull(publicStore.read())
             val publicRecord = NativeSnapshotRecordCodec.decode(publicBytes)
             assertTrue(publicRecord.ordinaryValues.keys.none(LegacyStorageContract::isDynamicKey))
-            assertTrue(File(directory, NATIVE_MIGRATION_MARKER_FILE).readBytes().startsWithMagic("RSTRMIG4"))
+            assertTrue(File(directory, NATIVE_MIGRATION_MARKER_FILE).readBytes().startsWithMagic("RSTRMIG6"))
             val publicText = publicBytes.toString(StandardCharsets.ISO_8859_1)
             assertFalse(publicText.contains(PUBKEY_ONE))
             assertFalse(publicText.contains(id(2)))
 
             runBlocking { activityStore.record(0, PUBKEY_ONE, zap(3)) }
-            assertFalse(marker.isComplete())
-            assertEquals(MigrationOutcome.Migrated, migration.run().outcome)
+            assertTrue(marker.isComplete())
+            assertEquals(MigrationOutcome.AlreadyComplete, migration.run().outcome)
             assertTrue(marker.isComplete())
             assertEquals(
-                listOf(id(2)),
+                listOf(id(3), id(2)),
                 runBlocking { activityStore.loadIdentity(PUBKEY_ONE) }?.items?.map { it.id },
             )
         }

@@ -315,8 +315,7 @@ class FileNativeSavedPlacesStore internal constructor(
         keyAlias: String = DEFAULT_KEY_ALIAS,
     ) : this(paths.rootDirectory, AndroidKeystoreAead(keyAlias), Dispatchers.IO)
 
-    private val operationLock = Any()
-    private var acceptedUiRevision = -1L
+    private val operationLock = NativeFileStoreAccess.forPath(directory, NATIVE_SAVED_PLACES_FILE)
     private val persistenceCodec = NativeSavedPlacesPersistenceCodec(aead)
     private val file = RecoverableAtomicFile(
         directory = directory,
@@ -405,6 +404,8 @@ class FileNativeSavedPlacesStore internal constructor(
             }
         }
 
+    override fun hasCommittedValue(): Boolean = synchronized(operationLock) { file.hasCommittedValue() }
+
     override fun committedCiphertextDigest(): ByteArray? = synchronized(operationLock) {
         try {
             val encrypted = file.read() ?: return@synchronized null
@@ -427,14 +428,14 @@ class FileNativeSavedPlacesStore internal constructor(
     ): Boolean = withContext(ioDispatcher) {
         synchronized(operationLock) {
             require(revision >= 0) { "Saved-places revision must be non-negative" }
-            if (revision < acceptedUiRevision) return@synchronized false
+            if (revision < operationLock.acceptedUiRevision) return@synchronized false
             val current = readOptional()
                 ?: throw NativeSavedPlacesException("Native saved-places store is not initialized")
             val updated = transform(current) ?: return@synchronized false
             if (updated.favorites != current.favorites || updated.parking != current.parking) {
                 persist(updated)
             }
-            acceptedUiRevision = revision
+            operationLock.acceptedUiRevision = revision
             true
         }
     }

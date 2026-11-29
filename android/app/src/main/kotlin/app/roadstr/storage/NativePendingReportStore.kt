@@ -16,6 +16,7 @@ import java.security.MessageDigest
 import java.util.Collections
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal const val NATIVE_PENDING_REPORT_FILE = "pending_reports_v1.bin"
@@ -297,8 +298,7 @@ class FileNativePendingReportStore internal constructor(
         keyAlias: String = DEFAULT_KEY_ALIAS,
     ) : this(paths.rootDirectory, AndroidKeystoreAead(keyAlias), Dispatchers.IO)
 
-    private val operationLock = Any()
-    private var acceptedUiRevision = -1L
+    private val operationLock = NativeFileStoreAccess.forPath(directory, NATIVE_PENDING_REPORT_FILE)
     private val codec = NativePendingReportPersistenceCodec(aead)
     private val file = RecoverableAtomicFile(
         directory,
@@ -345,21 +345,27 @@ class FileNativePendingReportStore internal constructor(
         verify: (Map<String, Any?>) -> Boolean,
         publish: (Map<String, Any?>) -> Boolean,
     ): PendingReportFlushResult = withContext(ioDispatcher) {
-        synchronized(operationLock) {
-            require(revision >= 0) { "Pending-report revision must be non-negative" }
-            if (revision < acceptedUiRevision) {
-                throw NativePendingReportStoreException("Pending-report revision is stale")
-            }
-            val current = readRequired()
+        require(revision >= 0) { "Pending-report revision must be non-negative" }
+        operationLock.flushMutex.withLock {
+            val snapshot = synchronized(operationLock) { readRequired() }
             val result = NostrPendingReportQueue.flush(
-                NativePendingReportRows.decode(current.storageRows),
+                NativePendingReportRows.decode(snapshot.storageRows),
                 now,
                 verify,
                 publish,
             )
             val remaining = result.remaining.map(PendingRoadReport::storageJson)
-            if (remaining != current.storageRows) persist(current.next(remaining))
-            acceptedUiRevision = revision
+            synchronized(operationLock) {
+                val current = readRequired()
+                val count = snapshot.storageRows.size
+                // The runtime only appends. A replacement record can start a different queue.
+                if (current.sequence >= snapshot.sequence &&
+                    current.storageRows.take(count) == snapshot.storageRows
+                ) {
+                    val merged = remaining + current.storageRows.drop(count)
+                    if (merged != current.storageRows) persist(current.next(merged))
+                }
+            }
             result
         }
     }
@@ -394,6 +400,8 @@ class FileNativePendingReportStore internal constructor(
         }
     }
 
+    override fun hasCommittedValue(): Boolean = synchronized(operationLock) { file.hasCommittedValue() }
+
     override fun committedCiphertextDigest(): ByteArray? = synchronized(operationLock) {
         try {
             val encrypted = file.read() ?: return@synchronized null
@@ -413,10 +421,10 @@ class FileNativePendingReportStore internal constructor(
     ): Boolean = withContext(ioDispatcher) {
         synchronized(operationLock) {
             require(revision >= 0) { "Pending-report revision must be non-negative" }
-            if (revision < acceptedUiRevision) return@synchronized false
+            if (revision < operationLock.acceptedUiRevision) return@synchronized false
             val current = readRequired()
             persist(transform(current))
-            acceptedUiRevision = revision
+            operationLock.acceptedUiRevision = revision
             true
         }
     }

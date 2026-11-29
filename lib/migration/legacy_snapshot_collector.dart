@@ -176,22 +176,19 @@ class LegacySnapshotCollector {
       );
     }
 
-    final rawKeys = settingsBox.keys.toList(growable: false);
-    if (rawKeys.length > LegacyEnvelopeLimits.maxEntriesPerStore) {
-      throw const LegacySnapshotCollectionException(
-        'Legacy Hive source contains too many entries',
-      );
-    }
     final ordinaryValues = <String, String>{};
-    for (final rawKey in rawKeys) {
+    for (final rawKey in settingsBox.keys) {
       if (rawKey is! String) {
         throw const LegacySnapshotCollectionException(
           'Legacy Hive source contains a non-string key',
         );
       }
-      if (!isKnownLegacyHiveKey(rawKey)) {
+      if (!isKnownLegacyHiveKey(rawKey) || legacySecureKeys.contains(rawKey)) {
+        continue;
+      }
+      if (ordinaryValues.length >= LegacyEnvelopeLimits.maxEntriesPerStore) {
         throw const LegacySnapshotCollectionException(
-          'Legacy Hive source contains unsupported keys',
+          'Legacy Hive source contains too many entries',
         );
       }
       dynamic value;
