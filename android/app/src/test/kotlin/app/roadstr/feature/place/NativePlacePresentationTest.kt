@@ -154,4 +154,15 @@ class NativePlacePresentationTest {
         assertFalse(session.begin(6, point))
         assertTrue(session.begin(7, point))
     }
+
+    @Test
+    fun `injected clock is evaluated lazily on each submit`() {
+        var current = LocalDateTime.of(2024, 1, 1, 10, 0)
+        val session = NativePlaceSession(locale = Locale.ENGLISH, clock = { current })
+
+        current = LocalDateTime.of(2024, 1, 1, 22, 0)
+        assertTrue(session.begin(1, point))
+        assertTrue(session.submit(1, openingHours = "Mo-Fr 08:00-18:00"))
+        assertEquals(NativePlaceOpeningState.Closed, session.state.value.opening?.state)
+    }
 }

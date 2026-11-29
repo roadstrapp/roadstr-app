@@ -145,6 +145,44 @@ class NativeSavedRouteTest {
         assertEquals(listOf("kept"), initial.map { it.id })
     }
 
+    @Test
+    fun `encode evicts oldest routes to stay within storage limit and normalize clamps modifiedAt`() {
+        // Build two large routes that individually fit in 4 MiB (~2.2 MiB each) but together exceed MAX_STORED_BYTES.
+        val manySteps = List(10_000) {
+            RoutingResponseStep(
+                instruction = "Continue on street $it",
+                direction = "continue",
+                modifier = "straight",
+                distanceM = 10.0,
+                location = RoutingResponsePoint(48.8566, 2.3522),
+            )
+        }
+        val base = route("r-old", "Oldest route", modified = 10)
+        val older = base.copy(id = "r-old", modifiedAtEpochMillis = 10, steps = manySteps)
+        val middle = base.copy(id = "r-mid", modifiedAtEpochMillis = 15, steps = manySteps)
+        val newer = base.copy(id = "r-new", modifiedAtEpochMillis = 20, steps = manySteps)
+
+        val encoded = NativeSavedRouteProtocol.encode(listOf(newer, middle, older))
+        assertTrue(encoded.toByteArray(Charsets.UTF_8).size <= NativeSavedRouteProtocol.MAX_STORED_BYTES)
+        val decoded = NativeSavedRouteProtocol.decode(encoded)
+        assertTrue("r-new" in decoded.map { it.id })
+        assertFalse("r-old" in decoded.map { it.id })
+
+        // Clock moved backwards: modifiedAt < createdAt should clamp to createdAt rather than dropping the route.
+        val backwardsClock = NativeSavedRouteProtocol.rename(
+            route("clock", "Clock", modified = 1_000).copy(createdAtEpochMillis = 1_000L),
+            "Renamed",
+            nowEpochMillis = 500L,
+        )
+        assertEquals(1_000L, backwardsClock.modifiedAtEpochMillis)
+
+        val valhallaPlain = route("valhalla", "Valhalla", modified = 50).copy(
+            providerId = "valhalla+osrm",
+            preferences = NativeSavedRoutePreferences("driving", RoutingRouteAvoidance.None, false),
+        )
+        assertTrue(valhallaPlain.parsedRoute()!!.fromAvoidanceRouter)
+    }
+
     private fun route(id: String, name: String, modified: Long = 10): NativeSavedRoute =
         NativeSavedRouteProtocol.create(
             id = id,

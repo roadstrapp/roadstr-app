@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -99,7 +100,7 @@ fun NativeWikipediaReader(
                 snapshot = snapshot,
                 onClose = onClose,
                 onBack = host::goBack,
-                onOpenExternal = { onOpenExternal(originalUri) },
+                onOpenExternal = { onOpenExternal(snapshot.currentUri ?: originalUri) },
             )
             if (snapshot.progress < 100 && snapshot.status != NativeWikipediaStatus.Failed) {
                 LinearProgressIndicator(
@@ -108,10 +109,12 @@ fun NativeWikipediaReader(
                 )
             }
             Box(modifier = Modifier.fillMaxSize()) {
-                AndroidView(
-                    factory = { host.webView },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                key(revision) {
+                    AndroidView(
+                        factory = { host.webView },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 if (snapshot.status == NativeWikipediaStatus.Failed) {
                     ReaderFailure {
                         onRetry(revision)
@@ -249,6 +252,7 @@ private class NativeWikipediaWebViewHost private constructor(
                 clearHistory()
                 clearFormData()
             }
+            var currentMainUrl: String? = originalUri.toASCIIString()
             view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
@@ -263,6 +267,7 @@ private class NativeWikipediaWebViewHost private constructor(
                     !NativeWikipediaUriPolicy.allowsNavigation(url, isMainFrame = true)
 
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                    currentMainUrl = url
                     if (active.get()) onPageStarted(url)
                 }
 
@@ -284,7 +289,17 @@ private class NativeWikipediaWebViewHost private constructor(
                     error: SslError,
                 ) {
                     handler.cancel()
-                    if (active.get()) onFailed()
+                    val failingUrl = error.url
+                    val mainUrl = currentMainUrl
+                    val isMainFrame = failingUrl != null && mainUrl != null && samePage(failingUrl, mainUrl)
+                    if (active.get() && isMainFrame) onFailed()
+                }
+
+                private fun samePage(left: String, right: String): Boolean {
+                    if (left == right) return true
+                    val a = runCatching { URI(left) }.getOrNull() ?: return false
+                    val b = runCatching { URI(right) }.getOrNull() ?: return false
+                    return a.host.equals(b.host, ignoreCase = true) && a.rawPath == b.rawPath
                 }
             }
             view.webChromeClient = object : WebChromeClient() {

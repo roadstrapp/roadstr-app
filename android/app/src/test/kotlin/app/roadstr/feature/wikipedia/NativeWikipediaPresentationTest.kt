@@ -141,6 +141,8 @@ class NativeWikipediaPresentationTest {
         assertFalse(session.fail(8))
         assertTrue(session.fail(9))
         assertEquals(NativeWikipediaStatus.Failed, session.state.value.status)
+        assertFalse(session.pageStarted(9, "https://en.wikipedia.org/wiki/A"))
+        assertFalse(session.progress(9, 50))
         assertFalse(
             session.pageFinished(9, "https://en.wikipedia.org/wiki/A", canGoBack = false),
         )

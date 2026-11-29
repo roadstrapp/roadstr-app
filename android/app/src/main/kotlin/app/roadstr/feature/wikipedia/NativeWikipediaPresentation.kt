@@ -85,6 +85,7 @@ class NativeWikipediaSession {
 
     fun pageStarted(revision: Long, url: String): Boolean = synchronized(lock) {
         if (!active(revision)) return false
+        if (_state.value.status == NativeWikipediaStatus.Failed) return false
         val uri = NativeWikipediaUriPolicy.parseAllowedArticle(url) ?: return false
         _state.value = _state.value.copy(
             status = NativeWikipediaStatus.Loading,
@@ -96,6 +97,7 @@ class NativeWikipediaSession {
 
     fun progress(revision: Long, value: Int): Boolean = synchronized(lock) {
         if (!active(revision)) return false
+        if (_state.value.status == NativeWikipediaStatus.Failed) return false
         val bounded = value.coerceIn(0, 100)
         if (_state.value.progress == bounded) return false
         _state.value = _state.value.copy(progress = bounded)

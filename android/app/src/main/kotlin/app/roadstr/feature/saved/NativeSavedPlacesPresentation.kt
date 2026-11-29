@@ -331,18 +331,21 @@ class NativeSavedPlacesSession {
         parking: NativeParkingPosition?,
     ): Boolean = synchronized(lock) {
         require(revision >= 0) { "Saved-places revision must be non-negative" }
-        if (revision <= this.revision) return false
-        this.revision = revision
+        val normalizedParking = parking?.let {
+            NativeSavedPlacesProtocol.decodeParking(
+                NativeSavedPlacesProtocol.encodeParking(it),
+            )
+        }
         val normalizedFavorites = favorites
             .mapNotNull(NativeSavedPlacesProtocol::normalizeFavorite)
             .take(NativeSavedPlacesProtocol.MAX_STORED_ITEMS)
+        if (revision <= this.revision) return false
+        this.revision = revision
         _state.value = NativeSavedPlacesSnapshot(
             revision = revision,
             status = NativeSavedPlacesStatus.Ready,
             favorites = Collections.unmodifiableList(normalizedFavorites),
-            parking = parking?.let { NativeSavedPlacesProtocol.decodeParking(
-                NativeSavedPlacesProtocol.encodeParking(it),
-            ) },
+            parking = normalizedParking,
             lastImportedCount = null,
         )
         true
@@ -382,9 +385,21 @@ class NativeSavedPlacesSession {
             if (!active(revision)) return false
             val valid = incoming.mapNotNull(NativeSavedPlacesProtocol::normalizeFavorite)
                 .take(NativeSavedPlacesProtocol.MAX_STORED_ITEMS)
+            val merged = _state.value.favorites.toMutableList()
+            val appliedLabels = HashSet<String>()
+            for (value in valid) {
+                val duplicate = merged.indexOfFirst { it.label == value.label }
+                if (duplicate >= 0) {
+                    merged[duplicate] = value
+                    appliedLabels += value.label
+                } else if (merged.size < NativeSavedPlacesProtocol.MAX_STORED_ITEMS) {
+                    merged += value
+                    appliedLabels += value.label
+                }
+            }
             _state.value = _state.value.copy(
-                favorites = NativeSavedPlacesProtocol.mergeByLabel(_state.value.favorites, valid),
-                lastImportedCount = valid.size,
+                favorites = Collections.unmodifiableList(merged),
+                lastImportedCount = appliedLabels.size,
             )
             true
         }

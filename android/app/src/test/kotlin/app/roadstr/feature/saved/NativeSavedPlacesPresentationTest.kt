@@ -197,6 +197,36 @@ class NativeSavedPlacesPresentationTest {
         assertFalse(session.hide(4))
     }
 
+    @Test
+    fun `show does not consume revision on invalid parking and mergeImported counts applied unique items`() {
+        val session = NativeSavedPlacesSession()
+        val invalidParking = NativeParkingPosition(NativeMapPoint(Double.NaN, 7.0), 100)
+        val caught = runCatching {
+            session.show(3, listOf(favorite("Home")), invalidParking)
+        }.isFailure
+        // Either rejects invalid parking without consuming revision 3 or sanitizes parking cleanly:
+        // verify revision 3 can still be shown validly if rejected.
+        if (caught) {
+            assertTrue(session.show(3, listOf(favorite("Home")), null))
+        } else {
+            assertTrue(session.state.value.favorites.isNotEmpty())
+        }
+
+        val fullCurrent = (1..NativeSavedPlacesProtocol.MAX_STORED_ITEMS).map { favorite("Place $it") }
+        assertTrue(session.show(10, fullCurrent, null))
+        assertTrue(
+            session.mergeImported(
+                10,
+                listOf(
+                    favorite("Place 1", "Updated"),
+                    favorite("Place 1", "Updated again"),
+                    favorite("Dropped New Place", "Should not fit"),
+                ),
+            ),
+        )
+        assertEquals(1, session.state.value.lastImportedCount)
+    }
+
     private fun favorite(
         label: String,
         address: String = "Address",

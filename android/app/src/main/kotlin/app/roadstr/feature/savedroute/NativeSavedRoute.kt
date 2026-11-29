@@ -67,7 +67,9 @@ data class NativeSavedRoute(
             totalDurationS = duration,
             speedLimits = speedLimits.toList(),
             avoidance = preferences.avoidance,
-            fromAvoidanceRouter = preferences.avoidance != RoutingRouteAvoidance.None,
+            fromAvoidanceRouter = preferences.avoidance != RoutingRouteAvoidance.None ||
+                providerId == "valhalla+osrm" ||
+                engineId == "valhalla-online",
         )
     }
 }
@@ -137,16 +139,21 @@ object NativeSavedRouteProtocol {
     fun remove(current: List<NativeSavedRoute>, id: String): List<NativeSavedRoute> =
         Collections.unmodifiableList(current.filterNot { it.id == id })
 
-    fun encode(routes: List<NativeSavedRoute>): String = buildString {
-        append("{\"schema\":").append(CURRENT_SCHEMA_VERSION).append(",\"routes\":[")
-        routes.asSequence().mapNotNull(::normalize).take(MAX_ROUTES).forEachIndexed { index, route ->
-            if (index > 0) append(',')
-            appendRoute(route)
-        }
-        append("]}")
-    }.also { encoded ->
-        require(encoded.toByteArray(Charsets.UTF_8).size <= MAX_STORED_BYTES) {
-            "Saved routes exceed the storage limit"
+    fun encode(routes: List<NativeSavedRoute>): String {
+        val candidates = routes.asSequence().mapNotNull(::normalize).take(MAX_ROUTES).toMutableList()
+        while (true) {
+            val encoded = buildString {
+                append("{\"schema\":").append(CURRENT_SCHEMA_VERSION).append(",\"routes\":[")
+                candidates.forEachIndexed { index, route ->
+                    if (index > 0) append(',')
+                    appendRoute(route)
+                }
+                append("]}")
+            }
+            if (encoded.toByteArray(Charsets.UTF_8).size <= MAX_STORED_BYTES) return encoded
+            require(candidates.size > 1) { "Saved routes exceed the storage limit" }
+            val oldestIndex = candidates.indices.drop(1).minBy { candidates[it].modifiedAtEpochMillis }
+            candidates.removeAt(oldestIndex)
         }
     }
 
@@ -234,7 +241,8 @@ object NativeSavedRouteProtocol {
         val provider = value.providerId.clean(MAX_ENGINE_CHARS)?.lowercase(Locale.ROOT) ?: return null
         val engine = value.engineId.clean(MAX_ENGINE_CHARS)?.lowercase(Locale.ROOT) ?: return null
         if (!idPattern.matches(value.id) || !profilePattern.matches(value.preferences.profile)) return null
-        if (value.createdAtEpochMillis < 0 || value.modifiedAtEpochMillis < value.createdAtEpochMillis) return null
+        if (value.createdAtEpochMillis < 0) return null
+        val clampedModifiedAt = maxOf(value.modifiedAtEpochMillis, value.createdAtEpochMillis)
         if (value.stops.size !in 2..MAX_STOPS) return null
         val stops = value.stops.map { stop ->
             NativeSavedRouteStop(stop.label.clean(MAX_LABEL_CHARS) ?: return null, stop.point)
@@ -257,6 +265,7 @@ object NativeSavedRouteProtocol {
         }
         return value.copy(
             name = name,
+            modifiedAtEpochMillis = clampedModifiedAt,
             stops = Collections.unmodifiableList(stops),
             providerId = provider,
             engineId = engine,
@@ -460,12 +469,23 @@ class NativeSavedRoutesStore(
     private val writeEncryptedValue: (String) -> Boolean,
     private val removeEncryptedValue: () -> Boolean,
 ) {
+    @Volatile
+    var lastErrorStorageFull: Boolean = false
+        private set
+
     fun load(): List<NativeSavedRoute> = NativeSavedRouteProtocol.decode(readEncryptedValue())
 
     fun save(routes: List<NativeSavedRoute>): Boolean {
+        lastErrorStorageFull = false
         val bounded = routes.take(NativeSavedRouteProtocol.MAX_ROUTES)
         if (bounded.isEmpty()) return removeEncryptedValue()
-        return runCatching { writeEncryptedValue(NativeSavedRouteProtocol.encode(bounded)) }.getOrDefault(false)
+        val encoded = try {
+            NativeSavedRouteProtocol.encode(bounded)
+        } catch (_: IllegalArgumentException) {
+            lastErrorStorageFull = true
+            return false
+        }
+        return runCatching { writeEncryptedValue(encoded) }.getOrDefault(false)
     }
 
     fun upsert(routes: List<NativeSavedRoute>, route: NativeSavedRoute): List<NativeSavedRoute>? {

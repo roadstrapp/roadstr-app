@@ -149,12 +149,14 @@ object NativePlacePresenter {
 
 /** Revision-safe in-memory owner; it intentionally owns no provider or intent launcher. */
 class NativePlaceSession(
-    private var now: LocalDateTime = LocalDateTime.now(),
+    now: LocalDateTime? = null,
     private var locale: Locale = Locale.getDefault(),
+    private val clock: () -> LocalDateTime = LocalDateTime::now,
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow(NativePlaceUiSnapshot.hidden())
     private var revision = NativePlaceUiSnapshot.NO_PLACE_REVISION
+    private var nowOverride: LocalDateTime? = now
     private var rawOpeningHours: String? = null
 
     val state: StateFlow<NativePlaceUiSnapshot> = _state.asStateFlow()
@@ -208,14 +210,14 @@ class NativePlaceSession(
             article = safeArticle,
             details = details,
             wikiQuery = NativePlacePresenter.cleanWikiQuery(wikiQuery),
-            opening = NativePlacePresenter.opening(openingHours, now, locale),
+            opening = NativePlacePresenter.opening(openingHours, nowOverride ?: clock(), locale),
         )
         true
     }
 
     fun updateClock(now: LocalDateTime, locale: Locale): Boolean = synchronized(lock) {
-        if (this.now == now && this.locale == locale) return false
-        this.now = now
+        if (this.nowOverride == now && this.locale == locale) return false
+        this.nowOverride = now
         this.locale = locale
         if (_state.value.status == NativePlaceUiStatus.Ready) {
             _state.value = _state.value.copy(

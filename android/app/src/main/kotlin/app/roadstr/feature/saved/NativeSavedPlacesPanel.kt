@@ -17,12 +17,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -55,6 +60,33 @@ fun NativeSavedPlacesPanel(
 ) {
     if (snapshot.status == NativeSavedPlacesStatus.Hidden) return
     val title = stringResource(R.string.native_saved_title)
+    var pendingDelete by remember(snapshot.revision) {
+        mutableStateOf<Pair<Int, NativeSavedPlace>?>(null)
+    }
+    pendingDelete?.let { (deleteIndex, deletePlace) ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(deletePlace.label) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDelete(deleteIndex, deletePlace)
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.native_saved_routes_delete),
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text(stringResource(R.string.native_nostr_cancel))
+                }
+            },
+        )
+    }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier
@@ -95,7 +127,7 @@ fun NativeSavedPlacesPanel(
                     SavedPlaceRow(
                         place = place,
                         onEdit = { onEdit(index, place) },
-                        onDelete = { onDelete(index, place) },
+                        onDelete = { pendingDelete = index to place },
                     )
                     HorizontalDivider()
                 }
@@ -197,11 +229,12 @@ private fun SavedPlaceRow(
                 )
             }
         }
+        val deleteAction = stringResource(R.string.native_saved_routes_delete)
         TextButton(
             onClick = onDelete,
             modifier = Modifier
                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .semantics { contentDescription = place.label },
+                .semantics { contentDescription = "$deleteAction: ${place.label}" },
         ) {
             Text("×", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
         }
