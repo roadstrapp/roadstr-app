@@ -304,9 +304,33 @@ class NativeSettingsPresentationTest {
             tile?.value,
         )
         assertEquals(NativeSettingsStoredValue.StringValue(""), server?.value)
-        assertThrows(IllegalArgumentException::class.java) {
-            session.updateMapTileUrl(1, "   ")
-        }
+        // A cleared tile field goes back to the default map instead of crashing the app.
+        assertEquals(
+            NativeSettingsStoredValue.StringValue(NativeSettingsInput.DEFAULT_TILE_URL),
+            session.updateMapTileUrl(1, "   ")?.value,
+        )
+    }
+
+    @Test
+    fun `reopening after a sync started does not leave the sync buttons busy`() {
+        val session = openSession()
+        assertTrue(session.refresh(1, session.state.value.values.copy(syncBusy = true)))
+        assertTrue(session.hide(1))
+        assertTrue(session.reopen(2))
+        assertFalse(session.state.value.values.syncBusy)
+    }
+
+    @Test
+    fun `adopting a profile while hidden keeps the private summaries`() {
+        val session = openSession(NativeSettingsInput(nwcConfigured = true, routingApiKeyConfigured = true))
+        assertTrue(session.hide(1))
+        assertTrue(session.adoptPerformanceProfile(NativePerformanceProfile.Eco)!!.nwcConfigured)
+        assertTrue(session.adoptProfilePublic(true)!!.routingApiKeyConfigured)
+        assertTrue(session.reopen(2))
+        assertTrue(session.state.value.values.nwcConfigured)
+        assertTrue(session.state.value.values.routingApiKeyConfigured)
+        assertTrue(session.state.value.values.profilePublic)
+        assertEquals(NativePerformanceProfile.Eco, session.state.value.values.performanceProfile)
     }
 
     @Test

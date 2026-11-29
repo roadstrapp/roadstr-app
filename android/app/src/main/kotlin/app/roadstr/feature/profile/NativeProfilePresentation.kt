@@ -130,7 +130,6 @@ object NativeProfilePresenter {
         require(revision >= 0) { "Profile revision must be non-negative" }
         require(nowSeconds >= 0) { "Current time must be non-negative" }
         require(HEX_64.matches(input.pubkeyHex)) { "Profile pubkey must be lowercase hex" }
-        require(input.reports.size <= MAX_FETCHED_REPORTS) { "Too many profile reports" }
         require(input.balanceMsat == null || input.balanceMsat in 0..MAX_BALANCE_MSAT) {
             "Invalid profile balance"
         }
@@ -149,10 +148,14 @@ object NativeProfilePresenter {
             )
         }
 
-        require(input.reports.map(NativeProfileReportInput::id).toSet().size == input.reports.size) {
-            "Duplicate profile report id"
-        }
-        val projectedReports = input.reports.map { report(it, nowSeconds) }
+        // Reports come from relays: one dated ahead (a device clock running fast), a bad
+        // counter or a duplicate is dropped, not thrown. The require() it used to hit ran
+        // inside a LaunchedEffect and crashed the app every time Profile was opened.
+        val projectedReports = input.reports
+            .filter { isValidReport(it, nowSeconds) }
+            .distinctBy(NativeProfileReportInput::id)
+            .take(MAX_FETCHED_REPORTS)
+            .map { report(it, nowSeconds) }
         val reports = projectedReports
             .sortedByDescending(NativeProfileReportPresentation::createdAtSeconds)
             .take(MAX_REPORTS)
@@ -200,6 +203,13 @@ object NativeProfilePresenter {
             else -> NativeProfileReputationLevel.Low
         }
     }
+
+    private fun isValidReport(input: NativeProfileReportInput, nowSeconds: Long): Boolean =
+        HEX_64.matches(input.id) &&
+            input.createdAtSeconds in 0..(nowSeconds + MAX_FUTURE_SKEW_SECONDS) &&
+            input.confirmations in 0..MAX_COUNTER &&
+            input.denials in 0..MAX_COUNTER &&
+            input.zapMsat in 0..MAX_BALANCE_MSAT
 
     private fun report(
         input: NativeProfileReportInput,

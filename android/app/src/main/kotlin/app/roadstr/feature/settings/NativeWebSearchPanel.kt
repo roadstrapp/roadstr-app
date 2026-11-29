@@ -140,7 +140,11 @@ private fun InstanceSection(
 @Composable
 private fun EndpointField(settings: WebDiscoverySettings, onSubmitted: (String) -> EndpointRejection?) {
     var typed by remember(settings.endpointText) { mutableStateOf(settings.endpointText) }
-    var refused by remember { mutableStateOf<EndpointRejection?>(null) }
+    // A refusal belongs to the settings it was given for: ticking "this is my own instance"
+    // changes them, and the stale "plain http on a local network" error must go.
+    var refused by remember(settings.endpointText, settings.ownInstanceConfirmed) {
+        mutableStateOf<EndpointRejection?>(null)
+    }
     val focus = LocalFocusManager.current
     val problem = refused ?: NativeWebSearchEditor.rejectionOf(settings)
     val host = NativeWebSearchEditor.hostOf(settings)

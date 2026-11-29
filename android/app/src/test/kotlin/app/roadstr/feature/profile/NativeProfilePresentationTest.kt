@@ -170,19 +170,16 @@ class NativeProfilePresentationTest {
     }
 
     @Test
-    fun `presenter rejects malformed report counters time and zap totals`() {
-        assertThrows(IllegalArgumentException::class.java) {
-            present(input = ownInput(reports = listOf(report(1, confirmations = -1))))
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            present(input = ownInput(reports = listOf(report(1, createdAt = 10_301))), nowSeconds = 10_000)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            present(input = ownInput(reports = listOf(report(1, zapMsat = -1))))
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            present(input = ownInput(reports = listOf(report(1), report(1))))
-        }
+    fun `presenter drops malformed reports from relays instead of crashing`() {
+        // These come from relays; throwing here crashed the app whenever Profile opened.
+        assertTrue(present(input = ownInput(reports = listOf(report(1, confirmations = -1)))).reports.isEmpty())
+        val future = present(
+            input = ownInput(reports = listOf(report(1, createdAt = 10_301), report(2, createdAt = 9_000))),
+            nowSeconds = 10_000,
+        )
+        assertEquals(listOf(9_000L), future.reports.map { it.createdAtSeconds })
+        assertTrue(present(input = ownInput(reports = listOf(report(1, zapMsat = -1)))).reports.isEmpty())
+        assertEquals(1, present(input = ownInput(reports = listOf(report(1), report(1)))).reports.size)
     }
 
     @Test

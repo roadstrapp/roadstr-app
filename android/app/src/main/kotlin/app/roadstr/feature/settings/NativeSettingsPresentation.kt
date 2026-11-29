@@ -537,9 +537,24 @@ class NativeSettingsSession(
     fun adoptPerformanceProfile(value: NativePerformanceProfile): NativeSettingsInput? = synchronized(lock) {
         val current = _state.value
         if (current.values.performanceProfile == value) return null
-        val updated = current.values.copy(performanceProfile = value)
+        // While hidden the observable values are redacted (no NWC, no API key, no sync
+        // summaries). Building from them and retaining the result made a reopened Settings
+        // show NWC and the routing key as not configured, so change the private copy instead.
+        val hidden = current.status == NativeSettingsStatus.Hidden
+        val updated = (if (hidden) retainedValues else current.values).copy(performanceProfile = value)
         retainedValues = updated
-        _state.value = current.copy(values = updated)
+        _state.value = current.copy(values = current.values.copy(performanceProfile = value))
+        updated
+    }
+
+    /** Like [adoptPerformanceProfile]: onboarding sets profile visibility while Settings is hidden. */
+    fun adoptProfilePublic(value: Boolean): NativeSettingsInput? = synchronized(lock) {
+        val current = _state.value
+        if (current.values.profilePublic == value) return null
+        val hidden = current.status == NativeSettingsStatus.Hidden
+        val updated = (if (hidden) retainedValues else current.values).copy(profilePublic = value)
+        retainedValues = updated
+        _state.value = current.copy(values = current.values.copy(profilePublic = value))
         updated
     }
 
@@ -607,10 +622,14 @@ class NativeSettingsSession(
         copy(voiceGender = value)
     }
 
+    /** A cleared field means "back to the default map", not an error (it used to crash). */
     fun updateMapTileUrl(revision: Long, value: String): NativeSettingsWrite? =
-        textMutation(revision, "mapTileUrl", value, NativeSettingsPresenter.MAX_URL_CHARS) {
-            copy(mapTileUrl = it)
-        }
+        textMutation(
+            revision,
+            "mapTileUrl",
+            value.ifBlank { NativeSettingsInput.DEFAULT_TILE_URL },
+            NativeSettingsPresenter.MAX_URL_CHARS,
+        ) { copy(mapTileUrl = it) }
 
     fun updateGraphHopperServer(revision: Long, value: String): NativeSettingsWrite? =
         textMutation(
@@ -623,7 +642,10 @@ class NativeSettingsSession(
 
     fun hide(revision: Long): Boolean = synchronized(lock) {
         if (revision != this.revision || _state.value.status == NativeSettingsStatus.Hidden) return false
-        retainedValues = _state.value.values
+        // Busy and previewing flags describe the open panel only: kept, they left Push and
+        // Pull disabled with a spinner after reopening, because the job's final refresh is
+        // refused while the panel is hidden.
+        retainedValues = _state.value.values.copy(syncBusy = false, voicePreviewing = false)
         // Operational preferences remain projected while hidden because the
         // map, theme and voice runtime consume them. Account/key-presence and
         // sync summaries do not: clear those from observable UI state while
@@ -682,9 +704,20 @@ class NativeSettingsSession(
         limit: Int,
         allowEmpty: Boolean = false,
         transform: NativeSettingsInput.(String) -> NativeSettingsInput,
-    ): NativeSettingsWrite? = mutate(revision) { current ->
+    ): NativeSettingsWrite? {
         val normalized = value.replace(Regex("[\\u0000-\\u001f]"), " ").trim().take(limit)
-        require(allowEmpty || normalized.isNotEmpty()) { "Setting value must not be empty" }
+        // A UI-driven edit is refused, never thrown: the exception went up through a
+        // Compose click handler and crashed the app.
+        if (!allowEmpty && normalized.isEmpty()) return null
+        return textWrite(revision, key, normalized, transform)
+    }
+
+    private fun textWrite(
+        revision: Long,
+        key: String,
+        normalized: String,
+        transform: NativeSettingsInput.(String) -> NativeSettingsInput,
+    ): NativeSettingsWrite? = mutate(revision) { current ->
         current.transform(normalized) to NativeSettingsWrite(
             revision,
             key,

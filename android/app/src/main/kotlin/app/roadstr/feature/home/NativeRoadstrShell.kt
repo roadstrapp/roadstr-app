@@ -1748,6 +1748,7 @@ fun NativeRoadstrShell(
                     protectedStorageAvailable = true,
                     migrationReadiness = NativeMigrationReadiness.Ready,
                     privacyDisclosureV2 = onboardingCompleted,
+                    profilePublic = settingsState.values.profilePublic,
                     locationStatus = if (gpsSnapshot.phase == NativeShellGpsPhase.Active) {
                         NativeOnboardingLocationStatus.Granted
                     } else {
@@ -3848,7 +3849,12 @@ fun NativeRoadstrShell(
                         bunkerDialogVisible = true
                     },
                     onProfileVisibilityChanged = { revision, value ->
-                        onboardingSession.updateProfileVisibility(revision, value)
+                        // Saved and announced like the same switch in Settings; before, the
+                        // onboarding choice only lived in the onboarding snapshot and was lost.
+                        if (onboardingSession.updateProfileVisibility(revision, value)) {
+                            settingsSession.adoptProfilePublic(value)?.let(onSettingsChanged)
+                            nostrHost?.visibilityChanged(value)
+                        }
                     },
                     onRequestLocation = onGpsAction,
                     onDownloadVoice = { voiceGateway?.downloadAssets() },
