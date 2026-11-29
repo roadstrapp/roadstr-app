@@ -24,6 +24,22 @@ class CityCountryIndexTest {
         assertEquals(CityCountryIndex.Place("US", "TX"), index.nearest(29.9, -95.5))
         assertNull(index.nearest(-40.0, -140.0))
         assertNull(index.nearest(Double.NaN, 0.0))
+        assertNull(index.nearest(95.0, 10.0))
+        assertNull(index.nearest(45.0, 190.0))
+    }
+
+    @Test
+    fun `midpoint latitude cosine picks closer city near high latitudes`() {
+        // Two cities equidistant in longitude delta from 70N query, one further south (wider longitudinal arc).
+        val index = CityCountryIndex.fromTsv(
+            sequenceOf(
+                "C\t2\tSouthCity\tSouthCity\t68.0\t12.0\tSE\t00\t0",
+                "C\t1\tNorthCity\tNorthCity\t72.0\t12.0\tNO\t00\t0",
+            ),
+        )
+        // NorthCity is at lat 72 (cos 71° ≈ 0.3256) so 2° east-west arc is noticeably shorter than at lat 68 (cos 69° ≈ 0.3584).
+        val picked = index.nearest(70.0, 10.0, maxMeters = 500_000.0)
+        assertEquals("NO", picked?.countryCode)
     }
 
     @Test

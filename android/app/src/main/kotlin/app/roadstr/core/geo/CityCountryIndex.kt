@@ -22,15 +22,19 @@ class CityCountryIndex private constructor(
 
     /** The nearest city's country, or null when no city lies within [maxMeters]. */
     fun nearest(latitude: Double, longitude: Double, maxMeters: Double = MAX_DISTANCE_METERS): Place? {
-        if (!latitude.isFinite() || !longitude.isFinite()) return null
-        val cosLatitude = cos(Math.toRadians(latitude))
+        if (!latitude.isFinite() || !longitude.isFinite() ||
+            latitude !in -90.0..90.0 || longitude !in -180.0..180.0
+        ) {
+            return null
+        }
         var best = -1
         var bestSquared = Double.POSITIVE_INFINITY
         for (index in latitudes.indices) {
             val dy = (latitudes[index] - latitude) * GeoMath.metresPerDegree
             var dLongitude = kotlin.math.abs(longitudes[index] - longitude)
             if (dLongitude > 180.0) dLongitude = 360.0 - dLongitude
-            val dx = dLongitude * GeoMath.metresPerDegree * cosLatitude
+            val midCos = cos(Math.toRadians((latitude + latitudes[index]) * 0.5))
+            val dx = dLongitude * GeoMath.metresPerDegree * midCos
             val squared = dx * dx + dy * dy
             if (squared < bestSquared) {
                 bestSquared = squared

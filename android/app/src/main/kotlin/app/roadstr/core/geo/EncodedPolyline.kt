@@ -12,14 +12,19 @@ object EncodedPolyline {
 
         while (index < encoded.length) {
             val decodedLatitude = decodeSignedValue(encoded, index) ?: return points
-            latitude += decodedLatitude.value
+            val nextLatitude = latitude + decodedLatitude.value
             index = decodedLatitude.nextIndex
 
             val decodedLongitude = decodeSignedValue(encoded, index) ?: return points
-            longitude += decodedLongitude.value
+            val nextLongitude = longitude + decodedLongitude.value
             index = decodedLongitude.nextIndex
 
-            points += GeoPoint(latitude / factor, longitude / factor)
+            val latDegrees = nextLatitude / factor
+            val lonDegrees = nextLongitude / factor
+            if (latDegrees !in -90.0..90.0 || lonDegrees !in -180.0..180.0) return points
+            latitude = nextLatitude
+            longitude = nextLongitude
+            points += GeoPoint(latDegrees, lonDegrees)
         }
         return points
     }
@@ -33,6 +38,8 @@ object EncodedPolyline {
         while (true) {
             if (index >= encoded.length) return null
             val chunk = encoded[index++].code - 63
+            if (chunk < 0 || chunk > 63) return null
+            if (shift == 30 && (chunk and 0x1f) > 3) return null
             result = result or ((chunk and 0x1f) shl shift)
             if (chunk < 0x20) break
             shift += 5

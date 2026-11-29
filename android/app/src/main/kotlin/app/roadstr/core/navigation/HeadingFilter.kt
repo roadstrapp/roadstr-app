@@ -8,7 +8,7 @@ data class RouteLocalBearing(val distanceMeters: Double, val bearingDegrees: Dou
 
 /** GPS travel-heading filter and route tangent smoothing, independent of Android location APIs. */
 class HeadingFilter(
-    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val nowMillis: () -> Long = ::defaultElapsedMillis,
 ) {
     private var pendingReversal: Double? = null
     private var heldTicks = 0
@@ -62,8 +62,14 @@ class HeadingFilter(
         } else {
             currentDegrees
         }
-        if (from == null || !usesTravelHeading(speedKilometresPerHour)) return fallback
-        if (!hasReliableMovement(from, to, accuracyMeters)) return fallback
+        if (from == null || !usesTravelHeading(speedKilometresPerHour)) {
+            reset()
+            return fallback
+        }
+        if (!hasReliableMovement(from, to, accuracyMeters)) {
+            reset()
+            return fallback
+        }
 
         val bearing = GeoMath.bearingBetween(from, to)
         if (!bearing.isFinite()) return currentDegrees
@@ -181,5 +187,11 @@ class HeadingFilter(
         }
 
         private fun normalize(value: Double): Double = ((value % 360.0) + 360.0) % 360.0
+
+        private fun defaultElapsedMillis(): Long = try {
+            android.os.SystemClock.elapsedRealtime()
+        } catch (_: Throwable) {
+            System.nanoTime() / 1_000_000L
+        }
     }
 }

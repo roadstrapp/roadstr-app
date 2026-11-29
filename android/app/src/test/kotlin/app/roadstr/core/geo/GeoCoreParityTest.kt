@@ -67,4 +67,21 @@ class GeoCoreParityTest {
         assertEquals(1, EncodedPolyline.decode("_p~iF~ps|U_ulL", 5).size)
         assertTrue(EncodedPolyline.decode("", 7).isEmpty())
     }
+
+    @Test
+    fun `distanceMeters wraps antimeridian symmetrically, 1-point polyline works, and corrupt polylines fail`() {
+        val west = GeoPoint(10.0, 179.9)
+        val east = GeoPoint(10.5, -179.9)
+        assertEquals(GeoMath.distanceMeters(west, east), GeoMath.distanceMeters(east, west), 0.001)
+        assertTrue(GeoMath.distanceMeters(west, east) < 100_000.0)
+
+        assertEquals(
+            0.0,
+            GeoMath.distanceToPolylineMeters(west, listOf(west)),
+            0.001,
+        )
+
+        assertTrue(EncodedPolyline.decode("!!", 5).isEmpty())
+        assertTrue(EncodedPolyline.decode("~~~~~~~~", 5).isEmpty())
+    }
 }

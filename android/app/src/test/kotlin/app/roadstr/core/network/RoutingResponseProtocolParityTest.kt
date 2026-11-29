@@ -38,6 +38,10 @@ class RoutingResponseProtocolParityTest {
         // Valhalla 27 (leaving a roundabout) is "continue", not a second "roundabout", and 37/38
         // are merges; the Dart table announced every roundabout twice.
         "valhalla/all-maneuvers",
+        // Dart concatenated Japanese ("を") and Chinese ("在") road names after the verb instead of
+        // placing the road before the action ("<road>を右折", "在<road>左转").
+        "osrm/language-ja",
+        "osrm/language-zh",
     )
 
     @Test
@@ -56,6 +60,28 @@ class RoutingResponseProtocolParityTest {
         assertEquals(1, directions.count { it == "arrive" })
         assertEquals("arrive", directions.last())
         assertTrue(directions.count { it == "turn" } >= 2)
+    }
+
+    @Test
+    fun `phrases avoid double prepositions, duplicated exit refs, and respect JA ZH and subtag order`() {
+        fun osrmSingle(type: String, modifier: String?, name: String, ref: String, exits: String?, lang: String): String {
+            val exitsJson = if (exits != null) "\"exits\":\"$exits\"," else ""
+            val body = """{"code":"Ok","routes":[{"distance":200.0,"duration":20.0,
+                "geometry":{"type":"LineString","coordinates":[[9.0,45.0],[9.001,45.0]]},
+                "legs":[{"steps":[
+                  {${exitsJson}"maneuver":{"type":"$type"${modifier?.let { ",\"modifier\":\"$it\"" } ?: ""},"location":[9.0,45.0]},"distance":200.0,"duration":20.0,"name":"$name","ref":"$ref"}
+                ]}]}]}"""
+            return RoutingResponseProtocol.parseOsrmRoutes(body, lang).single().steps.single().instruction
+        }
+
+        assertEquals("Merge on I-95", osrmSingle("merge", null, "I-95", "", null, "en"))
+        assertEquals("Take exit A4", osrmSingle("off ramp", null, "", "A4", null, "en"))
+        assertEquals("Via Romaを右折", osrmSingle("turn", "right", "Via Roma", "", null, "ja"))
+        assertEquals("在Via Roma左转", osrmSingle("turn", "left", "Via Roma", "", null, "zh"))
+        assertEquals("Vire à direita na Via Roma", osrmSingle("turn", "right", "Via Roma", "", null, "pt-br"))
+        assertTrue(osrmSingle("on ramp", null, "", "", null, "ru").contains("въезд"))
+        assertEquals("Prendi l'uscita", osrmSingle("off ramp", null, "", "", null, "it"))
+        assertEquals("Vojdite na nájazd", osrmSingle("on ramp", null, "", "", null, "sk"))
     }
 
     @Test

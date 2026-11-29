@@ -19,6 +19,12 @@ object GeoMath {
     private fun cosLatitude(latitude: Double): Double =
         cos(latitude * degreesToRadians)
 
+    private fun wrapDeltaLongitude(delta: Double): Double {
+        var wrapped = ((delta + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+        if (wrapped == -180.0 && delta > 0.0) wrapped = 180.0
+        return wrapped
+    }
+
     fun pointInPolygon(point: GeoPoint, polygon: List<GeoPoint>): Boolean {
         if (polygon.size < 3) return false
         val x = point.longitude
@@ -41,16 +47,17 @@ object GeoMath {
     }
 
     fun distanceMeters(a: GeoPoint, b: GeoPoint): Double {
-        val dx = (b.longitude - a.longitude) * metresPerDegree * cosLatitude(a.latitude)
+        val midLat = (a.latitude + b.latitude) * 0.5
+        val dx = wrapDeltaLongitude(b.longitude - a.longitude) * metresPerDegree * cosLatitude(midLat)
         val dy = (b.latitude - a.latitude) * metresPerDegree
         return hypot(dx, dy)
     }
 
     fun projectOnSegment(point: GeoPoint, a: GeoPoint, b: GeoPoint): SegmentProjection {
         val cosLat = cosLatitude(point.latitude)
-        val dx = (b.longitude - a.longitude) * metresPerDegree * cosLat
+        val dx = wrapDeltaLongitude(b.longitude - a.longitude) * metresPerDegree * cosLat
         val dy = (b.latitude - a.latitude) * metresPerDegree
-        val px = (point.longitude - a.longitude) * metresPerDegree * cosLat
+        val px = wrapDeltaLongitude(point.longitude - a.longitude) * metresPerDegree * cosLat
         val py = (point.latitude - a.latitude) * metresPerDegree
         val lengthSquared = dx * dx + dy * dy
         val t = if (lengthSquared == 0.0) {
@@ -67,6 +74,8 @@ object GeoMath {
         projectOnSegment(point, a, b).distanceMeters
 
     fun distanceToPolylineMeters(point: GeoPoint, polyline: List<GeoPoint>): Double {
+        if (polyline.isEmpty()) return Double.POSITIVE_INFINITY
+        if (polyline.size == 1) return distanceMeters(point, polyline.first())
         var best = Double.POSITIVE_INFINITY
         for (i in 0 until polyline.size - 1) {
             val distance = projectOnSegment(point, polyline[i], polyline[i + 1]).distanceMeters

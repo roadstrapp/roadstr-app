@@ -549,8 +549,10 @@ object RoutingResponseProtocol {
         val refFirst = ref.split(Regex("[;,]")).first().trim()
         val roadName = refFirst.ifEmpty { name }
         fun phrase(key: String): String = NavigationPhrases.phrase(languageCode, key)
-        val road = if (roadName.isEmpty()) "" else phrase("on") + roadName
-        fun withRoad(key: String): String = phrase(key) + road
+        fun withRoad(key: String, roadOverride: String = roadName): String =
+            NavigationPhrases.formatWithRoad(languageCode, phrase(key), roadOverride)
+        fun formatActionWithRoad(action: String, roadOverride: String = roadName): String =
+            NavigationPhrases.formatWithRoad(languageCode, action, roadOverride)
         fun turnFor(value: String): String? = when (value) {
             "left" -> withRoad("turnLeft")
             "right" -> withRoad("turnRight")
@@ -578,7 +580,8 @@ object RoutingResponseProtocol {
                 val exits = (step["exits"] as? String)?.trim()
                 val label = exits?.takeIf(String::isNotEmpty) ?: refFirst.takeIf(String::isNotEmpty)
                 if (label != null) {
-                    phrase("exitLabelled").replace("{label}", label) + road
+                    val effectiveRoad = if (roadName.equals(label, ignoreCase = true)) "" else roadName
+                    formatActionWithRoad(phrase("exitLabelled").replace("{label}", label), effectiveRoad)
                 } else {
                     withRoad("exitPlain")
                 }
@@ -589,7 +592,7 @@ object RoutingResponseProtocol {
             "roundabout", "rotary" -> {
                 val exit = (maneuver["exit"] as? Number)?.toInt() ?: 1
                 val key = if (type == "rotary") "rotary" else "roundabout"
-                phrase(key).replace("{n}", exit.toString()) + road
+                formatActionWithRoad(phrase(key).replace("{n}", exit.toString()))
             }
 
             else -> withRoad("continueStraight")

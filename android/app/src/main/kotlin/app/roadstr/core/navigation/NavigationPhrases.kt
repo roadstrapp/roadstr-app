@@ -16,7 +16,7 @@ internal object NavigationPhrases {
             "uturn" to "Make a U-turn",
             "continueStraight" to "Continue straight",
             "continueOn" to "Continue",
-            "merge" to "Merge onto",
+            "merge" to "Merge",
             "rampLeft" to "Turn left onto the on-ramp",
             "rampRight" to "Turn right onto the on-ramp",
             "takeRamp" to "Take the on-ramp",
@@ -46,8 +46,8 @@ internal object NavigationPhrases {
             "rampLeft" to "Svolta a sinistra sulla rampa",
             "rampRight" to "Svolta a destra sulla rampa",
             "takeRamp" to "Prendi la rampa",
-            "exitLabelled" to "Esci all'uscita {label}",
-            "exitPlain" to "Esci dalla rampa",
+            "exitLabelled" to "Prendi l'uscita {label}",
+            "exitPlain" to "Prendi l'uscita",
             "forkLeft" to "Al bivio tieni la sinistra",
             "forkRight" to "Al bivio tieni la destra",
             "endLeft" to "Alla fine della strada svolta a sinistra",
@@ -225,9 +225,9 @@ internal object NavigationPhrases {
             "continueStraight" to "Продолжайте прямо",
             "continueOn" to "Продолжайте",
             "merge" to "Перестройтесь",
-            "rampLeft" to "Поверните налево на съезд",
-            "rampRight" to "Поверните направо на съезд",
-            "takeRamp" to "Съезжайте на съезд",
+            "rampLeft" to "Поверните налево на въезд",
+            "rampRight" to "Поверните направо на въезд",
+            "takeRamp" to "Въезжайте на въезд",
             "exitLabelled" to "Съезд {label}",
             "exitPlain" to "Съезжайте",
             "forkLeft" to "На развилке держитесь левее",
@@ -331,7 +331,7 @@ internal object NavigationPhrases {
             "merge" to "Zaraďte sa",
             "rampLeft" to "Odbočte vľavo na nájazd",
             "rampRight" to "Odbočte vpravo na nájazd",
-            "takeRamp" to "Choďte na nájazd",
+            "takeRamp" to "Vojdite na nájazd",
             "exitLabelled" to "Zíďte výjazdom {label}",
             "exitPlain" to "Zíďte",
             "forkLeft" to "Na rázcestí sa držte vľavo",
@@ -707,7 +707,26 @@ internal object NavigationPhrases {
         ),
     )
 
-    fun phrase(languageCode: String, key: String): String =
-        values[languageCode]?.get(key) ?:
-            values.getValue("en")[key].orEmpty()
+    fun phrase(languageCode: String, key: String): String {
+        val resolved = resolveTable(languageCode)
+        return resolved[key] ?: values.getValue("en")[key].orEmpty()
+    }
+
+    fun formatWithRoad(languageCode: String, action: String, roadName: String): String {
+        if (roadName.isEmpty()) return action
+        val on = phrase(languageCode, "on")
+        return when (primarySubtag(languageCode)) {
+            "ja" -> "$roadName$on$action"
+            "zh" -> "$on$roadName$action"
+            else -> "$action$on$roadName"
+        }
+    }
+
+    private fun resolveTable(languageCode: String): Map<String, String> {
+        val normalized = languageCode.trim().lowercase().replace('_', '-')
+        return values[normalized] ?: values[primarySubtag(normalized)] ?: values.getValue("en")
+    }
+
+    private fun primarySubtag(languageCode: String): String =
+        languageCode.trim().lowercase().replace('_', '-').substringBefore('-')
 }

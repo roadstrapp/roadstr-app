@@ -12,7 +12,12 @@ class OffRouteDetector {
 
     fun sawDeviation(distanceMeters: Double, accuracyMeters: Double = 0.0): Boolean {
         if (!distanceMeters.isFinite()) return false
-        if (distanceMeters > HARD_THRESHOLD_METERS) {
+        val hardThreshold = if (accuracyMeters.isFinite()) {
+            maxOf(HARD_THRESHOLD_METERS, accuracyMeters * ACCURACY_MARGIN)
+        } else {
+            HARD_THRESHOLD_METERS
+        }
+        if (distanceMeters > hardThreshold) {
             reset()
             return true
         }
@@ -29,8 +34,9 @@ class OffRouteDetector {
         if (accuracyMeters.isFinite() && distanceMeters < accuracyMeters * ACCURACY_MARGIN) {
             return false
         }
+        if (distanceMeters < NOISE_FLOOR_METERS) return false
         samplesAway++
-        if (distanceMeters < NOISE_FLOOR_METERS || samplesAway < AWAY_SAMPLES) return false
+        if (samplesAway < AWAY_SAMPLES) return false
         reset()
         return true
     }

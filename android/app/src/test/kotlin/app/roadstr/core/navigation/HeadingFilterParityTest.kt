@@ -94,4 +94,14 @@ class HeadingFilterParityTest {
         ) { RouteLocalBearing(5.0, 20.0) }
         assertEquals(7.0, result, 0.5)
     }
+
+    @Test
+    fun `stationary fallback clears pending reversal and route snap`() {
+        val filter = HeadingFilter()
+        // Arm pendingReversal while moving south, then fall back while stationary.
+        assertEquals(0.0, filter.resolve(0.0, start, north(start, -40.0), 40.0, 5.0, null, true), 0.0)
+        assertEquals(0.0, filter.resolve(0.0, start, start, 1.0, 5.0, 0.0, true), 0.0)
+        // A single south sample after stationary must be treated as fresh, not accept the cleared reversal.
+        assertEquals(0.0, filter.resolve(0.0, start, north(start, -40.0), 40.0, 5.0, null, true), 0.0)
+    }
 }
