@@ -172,6 +172,7 @@ import app.roadstr.feature.search.NativeSearchSpeechTranscript
 import app.roadstr.feature.search.NativeSearchUiStatus
 import app.roadstr.feature.settings.NativeSettingsPanel
 import app.roadstr.feature.web.NativeWebBrowserScreen
+import app.roadstr.feature.web.SystemBrowserHost
 import app.roadstr.feature.web.WebBrowserHost
 import app.roadstr.feature.web.WebBrowserState
 import app.roadstr.feature.settings.NativeWebSearchEditor
@@ -2342,8 +2343,9 @@ fun NativeRoadstrShell(
                     onDeclineWeb = { journeyCoordinator?.declineWeb() },
                     onOpenWebResult = { url ->
                         // The host applies the navigation policy; an address it refuses is not
-                        // handed to another browser behind its back.
-                        if (webBrowser != null) webBrowser.open(url) else onOpenExternal(url)
+                        // handed to another browser behind its back. Without an in-app browser the
+                        // system-browser host applies the same policy before anything leaves the app.
+                        (webBrowser ?: SystemBrowserHost(onOpenExternal)).open(url)
                     },
                     onOpenWebPlace = { id -> journeyCoordinator?.webPlace(id)?.let(showDiscoveryPlace) },
                     onSelectResult = { result ->
