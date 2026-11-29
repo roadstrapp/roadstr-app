@@ -118,7 +118,7 @@ class NativeHttpException(
 class NativeBoundedHttpClient private constructor(
     private val callFactory: Call.Factory,
 ) : NativeRoutingHttpTransport, NativeSearchHttpTransport, NativeTransitHttpTransport {
-    constructor() : this(defaultClient())
+    constructor() : this(sharedClient)
 
     suspend fun execute(
         request: NativeHttpRequest,
@@ -240,6 +240,16 @@ class NativeBoundedHttpClient private constructor(
                                     NativeHttpException(NativeHttpFailureKind.Transport),
                                 )
                             }
+                        } catch (failure: Throwable) {
+                            // Anything else (a RuntimeException, or an OutOfMemoryError while the
+                            // body grows) would escape into OkHttp's dispatcher, kill that thread
+                            // and leave this call suspended for ever.
+                            if (continuation.isActive) {
+                                continuation.resumeWithException(
+                                    NativeHttpException(NativeHttpFailureKind.Transport),
+                                )
+                            }
+                            if (failure is VirtualMachineError) throw failure
                         }
                     }
                 },
@@ -333,6 +343,9 @@ class NativeBoundedHttpClient private constructor(
         private const val STREAM_CHUNK_BYTES = 8 * 1024
         private const val DEFAULT_INITIAL_CAPACITY = 8 * 1024
         private const val MAX_PREALLOCATED_BYTES = 256L * 1024
+
+        /** One dispatcher and connection pool for every service, as the class doc asks. */
+        private val sharedClient: OkHttpClient by lazy { defaultClient() }
 
         private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .followRedirects(BoundedHttpPolicy.followRedirects)

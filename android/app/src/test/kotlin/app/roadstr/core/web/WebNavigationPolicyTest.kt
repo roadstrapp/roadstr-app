@@ -111,4 +111,73 @@ class WebNavigationPolicyTest {
         assertTrue(decide("JavaScript:alert(1)") is NavigationDecision.Block)
         assertFalse(WebNavigationPolicy.isLocalHost("example.org"))
     }
+
+    @Test
+    fun `IPv4 written the way browser engines also accept still counts as local`() {
+        for (url in listOf(
+            "https://127.1/", "https://0x7f.0.0.1/", "https://0177.0.0.1/", "https://2130706433/",
+            "https://192.168.257/", "https://0xc0.0xa8.0x1.0x1/", "https://0.0.0.0/", "https://0/",
+            "https://10.0.0.1./",
+        )) {
+            assertEquals(url, NavigationDecision.Block(BlockReason.LOCAL_HOST), WebNavigationPolicy.decide(url))
+        }
+        assertTrue(WebNavigationPolicy.decide("https://8.8.8.8/") is NavigationDecision.Allow)
+        assertTrue(WebNavigationPolicy.decide("https://1e100.net/") is NavigationDecision.Allow)
+    }
+
+    @Test
+    fun `upgrading to https keeps the encoded path and query exactly`() {
+        val decision = WebNavigationPolicy.decide("http://example.org/a%2Fb?q=a%26b%3Dc#x%20y")
+        assertEquals(
+            NavigationDecision.Upgrade(URI("https://example.org/a%2Fb?q=a%26b%3Dc#x%20y")),
+            decision,
+        )
+        assertEquals(
+            NavigationDecision.Upgrade(URI("https://example.org:8080/")),
+            WebNavigationPolicy.decide("http://example.org:8080/"),
+        )
+        assertEquals(
+            NavigationDecision.Upgrade(URI("https://example.org/")),
+            WebNavigationPolicy.decide("http://example.org:80/"),
+        )
+    }
+
+    @Test
+    fun `internationalised and underscore host names open`() {
+        assertEquals(
+            NavigationDecision.Allow(URI("https://xn--caff-verona-19a.it/menu")),
+            WebNavigationPolicy.decide("https://caffè-verona.it/menu"),
+        )
+        assertEquals(
+            NavigationDecision.Allow(URI("https://my_shop.example.com/")),
+            WebNavigationPolicy.decide("https://my_shop.example.com/"),
+        )
+        assertEquals(
+            NavigationDecision.Block(BlockReason.CREDENTIALS),
+            WebNavigationPolicy.decide("https://user@caffè.it/"),
+        )
+    }
+
+    @Test
+    fun `phone mail and map links with spaces or percent encoding are accepted`() {
+        assertEquals(
+            NavigationDecision.Confirm(ExternalAction.Dial("+39 045 123456")),
+            WebNavigationPolicy.decide("tel:+39 045 123456"),
+        )
+        assertEquals(
+            NavigationDecision.Confirm(ExternalAction.Dial("+39 045 123456")),
+            WebNavigationPolicy.decide("tel:+39%20045%20123456"),
+        )
+        assertEquals(
+            NavigationDecision.Confirm(ExternalAction.Mail("info@example.org")),
+            WebNavigationPolicy.decide("mailto:info%40example.org"),
+        )
+        assertEquals(
+            NavigationDecision.Confirm(ExternalAction.UseAsDestination(45.4, 10.9)),
+            WebNavigationPolicy.decide("geo:0,0?q=45.4,%2010.9"),
+        )
+        // Web addresses still may not contain spaces, and encoded control characters are refused.
+        assertEquals(NavigationDecision.Block(BlockReason.MALFORMED), WebNavigationPolicy.decide("https://a b.example/"))
+        assertEquals(NavigationDecision.Block(BlockReason.MALFORMED), WebNavigationPolicy.decide("tel:+39%0A045"))
+    }
 }

@@ -94,7 +94,15 @@ object SearxngResponseParser {
         val acceptable = (scheme == "http" || scheme == "https") &&
             !uri.host.isNullOrEmpty() && uri.userInfo == null
         if (!acceptable) return null
-        return URI(scheme, null, uri.host, uri.port, uri.path, uri.query, null)
+        // Rebuilt from the raw parts so `%26`, `%2F` and friends stay encoded: the
+        // decoding constructor would turn ?u=a%26b into ?u=a&b, a different address.
+        val port = if (uri.port == -1) "" else ":${uri.port}"
+        val query = uri.rawQuery?.let { "?$it" } ?: ""
+        return try {
+            URI("$scheme://${uri.host}$port${uri.rawPath.orEmpty()}$query")
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun engines(row: Map<*, *>): List<String> {

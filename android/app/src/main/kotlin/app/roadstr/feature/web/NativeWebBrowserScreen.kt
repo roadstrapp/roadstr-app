@@ -195,5 +195,8 @@ private fun share(context: Context, url: String) {
 private fun copy(context: Context, url: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText(null, url))
-    Toast.makeText(context, R.string.native_browser_copied, Toast.LENGTH_SHORT).show()
+    // Android 13+ shows its own copy confirmation; a toast on top would say it twice.
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(context, R.string.native_browser_copied, Toast.LENGTH_SHORT).show()
+    }
 }

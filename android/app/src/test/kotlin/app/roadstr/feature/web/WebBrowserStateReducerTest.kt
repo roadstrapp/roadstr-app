@@ -84,4 +84,25 @@ class WebBrowserStateReducerTest {
         assertEquals("WebBrowserState(open=true)", text)
         assertEquals("BrowserPagePlace(linked=true)", place.toString())
     }
+
+    @Test
+    fun `a new site drops the old title and any pending call or mail request`() {
+        val start = WebBrowserStateReducer.opened(URI("https://bank.example/login"))
+        val titled = WebBrowserStateReducer.title(start, "Trusted Bank - Login")
+        val asking = WebBrowserStateReducer.asking(titled, ExternalAction.Dial("+44900123"))
+        val moved = WebBrowserStateReducer.location(asking, "https://evil.example/", "evil.example")
+        assertEquals("", moved.title)
+        assertNull(moved.pendingAction)
+        val samePage = WebBrowserStateReducer.location(asking, "https://bank.example/next", "bank.example")
+        assertEquals("Trusted Bank - Login", samePage.title)
+    }
+
+    @Test
+    fun `a new load cancels a pending request`() {
+        val asking = WebBrowserStateReducer.asking(
+            WebBrowserStateReducer.opened(URI("https://shop.example/")),
+            ExternalAction.Mail("a@shop.example"),
+        )
+        assertNull(WebBrowserStateReducer.loading(asking, loading = true, failed = false).pendingAction)
+    }
 }

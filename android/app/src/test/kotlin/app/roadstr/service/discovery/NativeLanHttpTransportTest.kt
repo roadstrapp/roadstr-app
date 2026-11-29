@@ -139,13 +139,30 @@ class NativeLanHttpTransportTest {
     @Test
     fun `a public address is never contacted`() {
         val public = NativeLanHttpTransport(resolve = { listOf(InetAddress.getByName("8.8.8.8")) })
-        val mixed = NativeLanHttpTransport(resolve = { listOf(loopback, InetAddress.getByName("8.8.8.8")) })
-        for (candidate in listOf(public, mixed)) {
-            assertEquals(
-                NativeHttpFailureKind.InvalidRequest,
-                failureKind { candidate.execute(request(1), limits) },
-            )
-        }
+        assertEquals(
+            NativeHttpFailureKind.InvalidRequest,
+            failureKind { public.execute(request(1), limits) },
+        )
+    }
+
+    @Test
+    fun `a LAN name with a global AAAA next to its private address connects to the private one`() = runBlocking {
+        // Dual-stack home routers return both; only the local address may be used.
+        val mixed = NativeLanHttpTransport(
+            resolve = { listOf(InetAddress.getByName("2001:4860:4860::8888"), loopback) },
+        )
+        val (port, _) = serve { send(it, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n", "ok".toByteArray()) }
+        val response = mixed.execute(request(port), limits)
+        assertEquals(200, response.statusCode)
+    }
+
+    @Test
+    fun `an IPv6 literal keeps its brackets in the Host header`() = runBlocking {
+        val v6 = NativeLanHttpTransport(resolve = { listOf(loopback) })
+        val (port, seen) = serve { send(it, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n", "ok".toByteArray()) }
+        val ipv6Request = SearchProviderRequest(SearchProviderHttpMethod.Get, "http://[fd00::5]:$port/search", emptyMap())
+        v6.execute(ipv6Request, limits)
+        assertTrue(seen.get(), seen.get().contains("Host: [fd00::5]:$port"))
     }
 
     @Test

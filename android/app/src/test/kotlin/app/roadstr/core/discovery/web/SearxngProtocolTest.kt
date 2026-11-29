@@ -292,4 +292,21 @@ class SearxngProtocolTest {
         assertNull(RetryAfter.seconds(null, now))
         assertNull(RetryAfter.seconds("  ", now))
     }
+
+    @Test
+    fun `result urls keep their percent encoding`() {
+        val url = SearxngResponseParser.normalizeUrl(
+            "https://example.com/r?u=https%3A%2F%2Fshop.it%2Fa%3Fx%3D1%26y%3D2#frag",
+        )
+        assertEquals("https://example.com/r?u=https%3A%2F%2Fshop.it%2Fa%3Fx%3D1%26y%3D2", url.toString())
+        assertEquals("https://example.com/a%2Fb", SearxngResponseParser.normalizeUrl("https://example.com/a%2Fb").toString())
+    }
+
+    @Test
+    fun `a public IPv6 literal is not a local network`() {
+        assertFalse(SearxngEndpointPolicy.isLocalNetwork("[2001:db8:1::5]"))
+        assertFalse(SearxngEndpointPolicy.isLocalNetwork("2606:4700::1111"))
+        assertTrue(SearxngEndpointPolicy.isLocalNetwork("[fd00::5]"))
+        assertTrue(SearxngEndpointPolicy.isLocalNetwork("fe80::1"))
+    }
 }

@@ -93,10 +93,10 @@ class NativeLanHttpTransport(
         } catch (_: IOException) {
             throw NativeHttpException(NativeHttpFailureKind.Transport)
         }
-        val address = addresses.firstOrNull()
-        if (address == null || addresses.any { !isLocal(it) }) {
-            throw NativeHttpException(NativeHttpFailureKind.InvalidRequest)
-        }
+        // Home routers often hand out a global AAAA record next to the private A record for
+        // the same LAN name. Connect only to a local address; cleartext still never leaves the LAN.
+        val address = addresses.firstOrNull(::isLocal)
+            ?: throw NativeHttpException(NativeHttpFailureKind.InvalidRequest)
         val port = if (uri.port == -1) HTTP_PORT else uri.port
         val path = (uri.rawPath.takeUnless { it.isNullOrEmpty() } ?: "/") +
             (uri.rawQuery?.let { "?$it" } ?: "")
@@ -122,7 +122,8 @@ class NativeLanHttpTransport(
     }
 
     private fun requestBytes(target: Target, request: SearchProviderRequest): ByteArray {
-        val hostHeader = if (target.port == HTTP_PORT) target.host else "${target.host}:${target.port}"
+        val hostName = if (':' in target.host) "[${target.host}]" else target.host
+        val hostHeader = if (target.port == HTTP_PORT) hostName else "$hostName:${target.port}"
         val lines = ArrayList<String>()
         lines += "GET ${target.path} HTTP/1.1"
         lines += "Host: $hostHeader"

@@ -21,10 +21,15 @@ object WebBrowserStateReducer {
     /** The page moved to [url]; what the old site said about its place is dropped when the site changes. */
     fun location(state: WebBrowserState, url: String, host: String): WebBrowserState {
         val moved = host.isNotEmpty() && host != state.host
+        // A new site never inherits the old one's title or a call/mail/map request it made:
+        // otherwise a redirect could show "Your Bank" above evil.example, or leave a dialog
+        // asking to call a number on behalf of a page that is no longer there.
         return state.copy(
             url = url,
             host = host.ifEmpty { state.host },
+            title = if (moved) "" else state.title,
             pagePlace = if (moved) null else state.pagePlace,
+            pendingAction = if (moved) null else state.pendingAction,
         )
     }
 
@@ -38,6 +43,7 @@ object WebBrowserStateReducer {
         loading = loading,
         failed = failed,
         pagePlace = if (loading) null else state.pagePlace,
+        pendingAction = if (loading) null else state.pendingAction,
     )
 
     fun security(state: WebBrowserState, secure: Boolean): WebBrowserState = state.copy(secure = secure)

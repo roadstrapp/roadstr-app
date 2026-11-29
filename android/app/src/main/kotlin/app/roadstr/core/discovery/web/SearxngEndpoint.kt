@@ -64,8 +64,12 @@ object SearxngEndpointPolicy {
 
     /** A private IPv4 literal, a CGNAT/VPN one, or a host name that is only meaningful locally. */
     fun isLocalNetwork(host: String): Boolean {
-        val name = host.lowercase(Locale.ROOT)
+        val name = host.lowercase(Locale.ROOT).removeSurrounding("[", "]")
         if (localSuffixes.any { name.endsWith(it) }) return true
+        // An IPv6 literal is local only when unique-local (fc00::/7), link-local
+        // (fe80::/10) or loopback; a public one is the internet, so plain http to it
+        // must not pass as "my own instance on the home network".
+        if (name.contains(':')) return isLocalIpv6(name)
         val octets = ipv4(name) ?: return !name.contains('.') && name.isNotEmpty()
         val (first, second) = octets
         return first == 10 || first == 127 ||
@@ -83,6 +87,19 @@ object SearxngEndpointPolicy {
             return null
         }
         return uri.takeIf { !it.scheme.isNullOrEmpty() && !it.host.isNullOrEmpty() }
+    }
+
+    private fun isLocalIpv6(literal: String): Boolean {
+        val bytes = try {
+            java.net.InetAddress.getByName(literal).address // a colon never triggers a DNS lookup
+        } catch (_: Exception) {
+            return false
+        }
+        if (bytes.size != 16) return false
+        val first = bytes[0].toInt() and 0xff
+        val second = bytes[1].toInt() and 0xff
+        val loopback = (0 until 15).all { bytes[it].toInt() == 0 } && bytes[15].toInt() == 1
+        return (first and 0xfe) == 0xfc || (first == 0xfe && (second and 0xc0) == 0x80) || loopback
     }
 
     private fun ipv4(name: String): Pair<Int, Int>? {
