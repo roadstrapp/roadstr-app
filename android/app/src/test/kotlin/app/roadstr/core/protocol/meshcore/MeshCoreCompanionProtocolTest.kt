@@ -122,4 +122,12 @@ class MeshCoreCompanionProtocolTest {
         assertEquals(0x0150, P.ROADSTR_SEND_DATA_TYPE)
         assertEquals(setOf(0x0150), P.ROADSTR_RECEIVE_DATA_TYPES)
     }
+
+    @Test
+    fun `hashtag channel name limit is enforced in UTF-8 bytes not UTF-16 length`() {
+        // 17 UTF-16 chars ("#" + 16 * "é"), which is 33 UTF-8 bytes (> 32).
+        val overByteLimit = "#" + "é".repeat(16)
+        assertEquals(17, overByteLimit.length)
+        assertThrows(IllegalArgumentException::class.java) { P.hashtagChannelSecret(overByteLimit) }
+    }
 }

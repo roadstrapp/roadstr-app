@@ -21,6 +21,7 @@ class MeshRepublishQueue(
 ) {
     private val lock = Any()
     private var flushing = false
+    private var clearEpoch = 0L
 
     init {
         require(capacity in 1..MAX_CAPACITY) { "queue capacity must be 1..$MAX_CAPACITY" }
@@ -40,6 +41,7 @@ class MeshRepublishQueue(
     fun size(): Int = synchronized(lock) { readRows().size }
 
     fun clear() = synchronized(lock) {
+        clearEpoch++
         runCatching { storage?.write(emptyList()) }
         Unit
     }
@@ -50,10 +52,10 @@ class MeshRepublishQueue(
      * Returns how many were published.
      */
     suspend fun flush(publish: suspend (Map<String, Any?>) -> Boolean, onPublished: (String) -> Unit): Int {
-        val snapshot = synchronized(lock) {
+        val (snapshot, startEpoch) = synchronized(lock) {
             if (flushing || storage == null) return 0
             flushing = true
-            readRows()
+            readRows() to clearEpoch
         }
         var published = 0
         try {
@@ -69,9 +71,11 @@ class MeshRepublishQueue(
                 }
             }
             synchronized(lock) {
-                // Rows added while the pass was running must survive it.
-                val added = readRows().filter { it !in snapshot.toHashSet() }
-                runCatching { storage?.write(shrink(remaining + added)) }
+                if (clearEpoch == startEpoch) {
+                    // Rows added while the pass was running must survive it.
+                    val added = readRows().filter { it !in snapshot.toHashSet() }
+                    runCatching { storage?.write(shrink(remaining + added)) }
+                }
             }
         } finally {
             synchronized(lock) { flushing = false }

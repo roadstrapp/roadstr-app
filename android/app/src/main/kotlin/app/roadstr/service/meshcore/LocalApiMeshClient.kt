@@ -76,13 +76,15 @@ class LocalApiMeshClient(
 
     private class Session(val generation: Long, val socket: WebSocket)
 
+    private class PendingRequest(val generation: Long, val reply: CompletableDeferred<Map<String, Any?>?>)
+
     private val lock = Any()
     private val _state = MutableStateFlow<MeshCoreState>(MeshCoreState.Off)
     private var generation = 0L
     private var job: Job? = null
     private var session: Session? = null
     private var nextId = 0L
-    private val pending = HashMap<Long, CompletableDeferred<Map<String, Any?>?>>()
+    private val pending = HashMap<Long, PendingRequest>()
 
     /** When the user last turned down adding the channel; kept across connections, not across launches. */
     private var channelDeniedAt: Long? = null
@@ -201,7 +203,10 @@ class LocalApiMeshClient(
                         return
                     }
                     // A consumer this far behind is not keeping up: drop the connection, not memory.
-                    if (inbox.trySend(Inbound.Text(text)).isFailure) webSocket.cancel()
+                    if (inbox.trySend(Inbound.Text(text)).isFailure) {
+                        inbox.close()
+                        webSocket.cancel()
+                    }
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -211,10 +216,12 @@ class LocalApiMeshClient(
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     inbox.trySend(Inbound.Closed(code))
+                    inbox.close()
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     inbox.trySend(Inbound.Closed(ABNORMAL_CLOSURE))
+                    inbox.close()
                 }
             },
         )
@@ -245,7 +252,7 @@ class LocalApiMeshClient(
             conversation.cancelTimers()
             socket.cancel()
             synchronized(lock) { if (session?.socket === socket) session = null }
-            failPending()
+            failPending(current)
         }
     }
 
@@ -400,7 +407,7 @@ class LocalApiMeshClient(
             when (id) {
                 subscribeId -> subscriptionAnswered(message)
                 joinId -> joinAnswered(message)
-                else -> synchronized(lock) { pending.remove(id) }?.complete(message)
+                else -> synchronized(lock) { pending.remove(id)?.reply }?.complete(message)
             }
         }
 
@@ -480,7 +487,7 @@ class LocalApiMeshClient(
             // datagram and is not handed on, but the cursor below still moves past it, or the server
             // would send it again after every reconnection.
             val payload = if (encoded.length <= MAX_INBOUND_PAYLOAD_BASE64) {
-                runCatching { Base64.getDecoder().decode(encoded) }.getOrNull() ?: return
+                runCatching { Base64.getDecoder().decode(encoded) }.getOrNull()
             } else {
                 null
             }
@@ -498,10 +505,10 @@ class LocalApiMeshClient(
     private suspend fun request(method: String, params: Map<String, Any?>): Map<String, Any?>? {
         val reply = CompletableDeferred<Map<String, Any?>?>()
         val (socket, id) = synchronized(lock) {
-            val socket = session?.socket ?: return null
+            val active = session ?: return null
             val id = ++nextId
-            pending[id] = reply
-            socket to id
+            pending[id] = PendingRequest(active.generation, reply)
+            active.socket to id
         }
         val sent = socket.send(NostrJson.encode(linkedMapOf("id" to id, "method" to method, "params" to params)))
         if (!sent) reply.complete(null)
@@ -512,8 +519,23 @@ class LocalApiMeshClient(
         }
     }
 
-    private fun failPending() {
-        val waiting = synchronized(lock) { pending.values.toList().also { pending.clear() } }
+    private fun failPending(forGeneration: Long? = null) {
+        val waiting = synchronized(lock) {
+            if (forGeneration == null) {
+                pending.values.map { it.reply }.also { pending.clear() }
+            } else {
+                val matching = ArrayList<CompletableDeferred<Map<String, Any?>?>>()
+                val it = pending.entries.iterator()
+                while (it.hasNext()) {
+                    val entry = it.next()
+                    if (entry.value.generation == forGeneration) {
+                        matching += entry.value.reply
+                        it.remove()
+                    }
+                }
+                matching
+            }
+        }
         waiting.forEach { it.complete(null) }
     }
 

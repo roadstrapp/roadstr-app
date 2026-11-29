@@ -40,7 +40,7 @@ interface NativeMeshStorage {
 class MeshRuntime(
     link: MeshCoreLink,
     scheduler: NativeScheduler,
-    roads: NativeRoadEventService,
+    private val roads: NativeRoadEventService,
     republishStorage: NativePendingReportStorage,
     /** Where the radio-related part of the duplicate ledger is kept between launches. */
     private val ledgerStorage: NativePendingReportStorage,
@@ -125,6 +125,7 @@ class MeshRuntime(
 
     /** Drops the radio and the bridge's hook into the relay path. The queue stays on disk. */
     fun close() {
+        roads.setInteropListener(null)
         client.stop()
         persistLedger()
     }

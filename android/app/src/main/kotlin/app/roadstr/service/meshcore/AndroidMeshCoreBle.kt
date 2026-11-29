@@ -117,9 +117,11 @@ class AndroidMeshCoreBleLink(
     private val address: () -> String?,
 ) : MeshCoreLink {
     private val lock = Any()
+    private val handler = Handler(Looper.getMainLooper())
     private var gatt: BluetoothGatt? = null
     private var rx: BluetoothGattCharacteristic? = null
     private var listener: MeshCoreLink.Listener? = null
+    private var connectTimeoutTask: Runnable? = null
     private val pending = ArrayDeque<ByteArray>()
     private var writing = false
     private var generation = 0
@@ -137,7 +139,50 @@ class AndroidMeshCoreBleLink(
         val device: BluetoothDevice = address()?.let { runCatching { adapter.getRemoteDevice(it) }.getOrNull() }
             ?: return listener.onDisconnected(MeshCoreLinkFailure.DeviceNotFound)
         val connection = device.connectGatt(context, false, callback(attempt), BluetoothDevice.TRANSPORT_LE)
-        synchronized(lock) { if (attempt == generation) gatt = connection else connection?.close() }
+        if (connection == null) {
+            val failedTarget: MeshCoreLink.Listener?
+            synchronized(lock) {
+                if (attempt == generation) {
+                    generation++
+                    failedTarget = this.listener
+                    this.listener = null
+                } else {
+                    failedTarget = null
+                }
+            }
+            fail(failedTarget, MeshCoreLinkFailure.ConnectionFailed)
+            return
+        }
+        val watchdog = Runnable {
+            val target: MeshCoreLink.Listener?
+            val staleGatt: BluetoothGatt?
+            synchronized(lock) {
+                if (attempt != generation) return@Runnable
+                generation++
+                target = this.listener
+                this.listener = null
+                staleGatt = gatt
+                gatt = null
+                rx = null
+                pending.clear()
+                writing = false
+                connectTimeoutTask = null
+            }
+            runCatching {
+                staleGatt?.disconnect()
+                staleGatt?.close()
+            }
+            target?.onDisconnected(MeshCoreLinkFailure.ConnectionFailed)
+        }
+        synchronized(lock) {
+            if (attempt == generation) {
+                gatt = connection
+                connectTimeoutTask = watchdog
+                handler.postDelayed(watchdog, CONNECT_TIMEOUT_MILLIS)
+            } else {
+                connection.close()
+            }
+        }
     }
 
     override fun write(frame: ByteArray): Boolean {
@@ -151,6 +196,7 @@ class AndroidMeshCoreBleLink(
 
     override fun close() {
         val old: BluetoothGatt?
+        val timeout: Runnable?
         synchronized(lock) {
             generation++
             old = gatt
@@ -159,11 +205,21 @@ class AndroidMeshCoreBleLink(
             pending.clear()
             writing = false
             listener = null
+            timeout = connectTimeoutTask
+            connectTimeoutTask = null
         }
+        timeout?.let(handler::removeCallbacks)
         runCatching {
             old?.disconnect()
             old?.close()
         }
+    }
+
+    private fun cancelConnectWatchdog() {
+        val timeout = synchronized(lock) {
+            connectTimeoutTask.also { connectTimeoutTask = null }
+        }
+        timeout?.let(handler::removeCallbacks)
     }
 
     private fun writeNextLocked() {
@@ -204,6 +260,7 @@ class AndroidMeshCoreBleLink(
                     // Larger frames than the 20-byte default payload: ask for the biggest MTU.
                     if (!connection.requestMtu(DESIRED_MTU)) connection.discoverServices()
                 else -> {
+                    cancelConnectWatchdog()
                     synchronized(lock) { if (attempt == generation) generation++ }
                     runCatching { connection.close() }
                     target.onDisconnected(MeshCoreLinkFailure.ConnectionFailed)
@@ -221,6 +278,7 @@ class AndroidMeshCoreBleLink(
             val tx = service?.getCharacteristic(UUID.fromString(Protocol.TX_CHARACTERISTIC_UUID))
             val receive = service?.getCharacteristic(UUID.fromString(Protocol.RX_CHARACTERISTIC_UUID))
             if (status != BluetoothGatt.GATT_SUCCESS || tx == null || receive == null) {
+                cancelConnectWatchdog()
                 return target.onDisconnected(MeshCoreLinkFailure.ServiceMissing)
             }
             synchronized(lock) { rx = receive }
@@ -229,6 +287,7 @@ class AndroidMeshCoreBleLink(
 
         override fun onDescriptorWrite(connection: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             val target = current() ?: return
+            cancelConnectWatchdog()
             if (status == BluetoothGatt.GATT_SUCCESS) target.onConnected() else target.onDisconnected(MeshCoreLinkFailure.ConnectionFailed)
         }
 
@@ -257,6 +316,7 @@ class AndroidMeshCoreBleLink(
     private fun enableNotifications(connection: BluetoothGatt, tx: BluetoothGattCharacteristic, target: MeshCoreLink.Listener) {
         val descriptor = tx.getDescriptor(CLIENT_CONFIG_UUID)
         if (descriptor == null || !connection.setCharacteristicNotification(tx, true)) {
+            cancelConnectWatchdog()
             return target.onDisconnected(MeshCoreLinkFailure.ServiceMissing)
         }
         val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -268,10 +328,14 @@ class AndroidMeshCoreBleLink(
                 connection.writeDescriptor(descriptor)
             }
         }
-        if (!started) target.onDisconnected(MeshCoreLinkFailure.ConnectionFailed)
+        if (!started) {
+            cancelConnectWatchdog()
+            target.onDisconnected(MeshCoreLinkFailure.ConnectionFailed)
+        }
     }
 
     private companion object {
+        const val CONNECT_TIMEOUT_MILLIS = 15_000L
         const val DESIRED_MTU = 247
         const val MAX_PENDING_WRITES = 16
         val CLIENT_CONFIG_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

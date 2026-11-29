@@ -315,4 +315,46 @@ class MeshCoreClientTest {
         radio.receive(byteArrayOf(5))
         assertEquals(MeshCoreSendResult.Sent, echoed)
     }
+
+    @Test
+    fun `stop cancels pending retry and reports Lost instead of sending after restart`() {
+        radio.configureRoadstrChannel(1)
+        radio.sendMode = FakeMeshCoreRadio.SendMode.TableFull
+        radio.tableFullTimes = 10
+        val client = client()
+        client.start()
+
+        var result: MeshCoreSendResult? = null
+        client.send(byteArrayOf(9)) { result = it }
+        assertNull(result)
+
+        client.stop()
+        assertEquals(MeshCoreSendResult.Lost, result)
+
+        // Advancing scheduler after stop must not retry the stopped send, even if restarted.
+        radio.sendMode = FakeMeshCoreRadio.SendMode.Accept
+        client.start()
+        scheduler.advance(MeshCoreClient.RETRY_FULL_QUEUE_MILLIS * 2)
+        assertTrue(radio.sentDatagrams.isEmpty())
+    }
+
+    @Test
+    fun `configureChannel respects maxChannels and stays ChannelMissing when radio has no free slot`() {
+        radio.maxChannels = 3
+        radio.slots[0].name = "Public"
+        radio.slots[1].name = "#other1"
+        radio.slots[2].name = "#other2"
+        val client = client()
+        client.start()
+        assertTrue(client.state.value is MeshCoreState.ChannelMissing)
+
+        assertTrue(client.configureChannel())
+        // Must not query past maxChannels (3) or fail with ProtocolError/reconnect.
+        assertFalse(client.state.value is MeshCoreState.Failed)
+        assertTrue(client.state.value is MeshCoreState.ChannelMissing)
+        val queriedSlots = radio.written
+            .filter { (it[0].toInt() and 0xFF) == P.CMD_GET_CHANNEL }
+            .map { it[1].toInt() and 0xFF }
+        assertTrue(queriedSlots.none { it >= 3 })
+    }
 }

@@ -188,6 +188,7 @@ class RoadMeshBridge(
     // ── votes that arrived before their report ──────────────────────────────────────────────────
 
     private fun park(vote: CompactConfirmation, now: Long) {
+        var added = false
         synchronized(lock) {
             expireParkedLocked(now)
             val waiting = parked.getOrPut(vote.referencedEventId) { ArrayList() }
@@ -196,8 +197,24 @@ class RoadMeshBridge(
             if (parkedCount >= MAX_PARKED) return
             waiting += Parked(vote, now)
             parkedCount++
+            added = true
         }
-        bump { copy(waitingForReport = waitingForReport + 1) }
+        // Re-check after parking in case the report arrived and drained parked votes concurrently.
+        val found = roads.find(vote.referencedEventId)
+        if (found != null) {
+            val reclaimed = synchronized(lock) {
+                val waiting = parked[vote.referencedEventId] ?: return@synchronized false
+                val removed = waiting.removeAll { it.vote.event["id"] == vote.event["id"] }
+                if (removed) {
+                    parkedCount--
+                    if (waiting.isEmpty()) parked.remove(vote.referencedEventId)
+                }
+                removed
+            }
+            if (reclaimed) applyVote(vote, found, now)
+            return
+        }
+        if (added) bump { copy(waitingForReport = waitingForReport + 1) }
     }
 
     /** The report [reportId] is now known, from the radio or a relay: apply what waited for it. */

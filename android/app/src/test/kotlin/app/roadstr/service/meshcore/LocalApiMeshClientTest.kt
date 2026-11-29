@@ -525,4 +525,104 @@ class LocalApiMeshClientTest {
         assertTrue(synchronized(states) { states.none { it is MeshCoreState.Failed } })
         assertFalse(client.ready)
     }
+
+    @Test
+    fun `invalid base64 payload in channel data still advances the cursor`() {
+        accept()
+        val client = client()
+        client.start()
+        val ws = socket()
+        handshake(ws)
+        eventually("ready") { client.ready }
+
+        ws.json(
+            "type" to "event",
+            "event" to linkedMapOf(
+                "type" to "channel.data",
+                "channel" to "#roadstr",
+                "dataType" to 0x0150,
+                "payload" to "not!valid!base64!!!",
+                "receivedAt" to "2026-11-29T12:00:00Z",
+            ),
+        )
+        eventually("cursor advanced past invalid base64") { cursor == "2026-11-29T12:00:00Z" }
+        assertTrue(datagrams.isEmpty())
+        client.stop()
+    }
+
+    @Test
+    fun `inbox overflow closes the channel and recovers instead of hanging`() {
+        accept()
+        accept()
+        val consumerBlocked = java.util.concurrent.CountDownLatch(1)
+        val releaseConsumer = java.util.concurrent.CountDownLatch(1)
+        val blockingClient = LocalApiMeshClient(
+            scope = scope,
+            channelName = { "#roadstr" },
+            identity = identity,
+            readCursor = { cursor },
+            writeCursor = { cursor = it },
+            clientVersion = "1.2.3",
+            url = server.url("/api/v1").toString().replaceFirst("http", "ws"),
+            retryBaseMillis = 30,
+            retryMaxMillis = 400,
+            notApprovedRetryMillis = 60_000,
+            clock = { now },
+            onDatagram = {
+                consumerBlocked.countDown()
+                releaseConsumer.await(5, TimeUnit.SECONDS)
+            },
+        )
+        blockingClient.start()
+        val ws = socket()
+        handshake(ws)
+        eventually("ready") { blockingClient.ready }
+
+        // Block the single inbox consumer inside onDatagram, then overflow the 256-item inbox.
+        val payload = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3))
+        ws.json(
+            "type" to "event",
+            "event" to linkedMapOf(
+                "type" to "channel.data",
+                "channel" to "#roadstr",
+                "dataType" to 0x0150,
+                "payload" to payload,
+                "receivedAt" to "2026-11-29T12:00:01Z",
+            ),
+        )
+        assertTrue(consumerBlocked.await(5, TimeUnit.SECONDS))
+        repeat(1_000) { i -> ws.json("type" to "pong", "n" to i) }
+        Thread.sleep(300)
+        releaseConsumer.countDown()
+
+        val reconnected = sockets.poll(5, TimeUnit.SECONDS)
+        assertTrue("client should reconnect after inbox overflow", reconnected != null)
+        blockingClient.stop()
+    }
+
+    @Test
+    fun `slow closing old session does not fail pending request on new session`() {
+        accept()
+        accept()
+        val client = client(retryBaseMillis = 30)
+        client.start()
+        val ws1 = socket()
+        handshake(ws1)
+        eventually("ready 1") { client.ready }
+
+        // Drop first socket and start a second session quickly.
+        ws1.close(1000, "drop")
+        val ws2 = socket()
+        handshake(ws2)
+        eventually("ready 2") { client.ready }
+
+        var sendResult: MeshCoreSendResult? = null
+        client.send(byteArrayOf(1, 2, 3)) { sendResult = it }
+        val sendReq = next()
+        assertEquals("channel.sendData", sendReq["method"])
+        ws2.json("id" to sendReq["id"], "ok" to true, "result" to linkedMapOf<String, Any?>())
+        eventually("send completed") { sendResult != null }
+        assertEquals(MeshCoreSendResult.Sent, sendResult)
+        client.stop()
+    }
 }

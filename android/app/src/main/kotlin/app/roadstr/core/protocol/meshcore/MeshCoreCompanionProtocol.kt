@@ -231,7 +231,9 @@ object MeshCoreCompanionProtocol {
      * channel is shared and public, not private. Verified: "#test" gives 9cd8fcf22a47333b591d96a2b848b73f.
      */
     fun hashtagChannelSecret(name: String): ByteArray {
-        require(name.startsWith("#") && name.length in 2..CHANNEL_NAME_BYTES) { "not a hashtag channel name" }
+        require(name.startsWith("#") && name.toByteArray(Charsets.UTF_8).size in 2..CHANNEL_NAME_BYTES) {
+            "not a hashtag channel name"
+        }
         return MessageDigest.getInstance("SHA-256").digest(name.toByteArray(Charsets.UTF_8)).copyOf(CHANNEL_SECRET_BYTES)
     }
 

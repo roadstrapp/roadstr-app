@@ -641,4 +641,51 @@ class RoadMeshBridgeTest {
         assertFalse(service.ledger.wasForwarded(event["id"] as String, RoadEventTransport.MESH))
         assertEquals(0, bridge.stats.value.sentToRadio)
     }
+
+    @Test
+    fun `clear during republish flush prevents resurrecting cleared events`() = runBlocking {
+        val backing = mutableListOf<String>()
+        val store = object : NativePendingReportStorage {
+            override fun read() = synchronized(backing) { backing.toList() }
+            override fun write(rows: List<String>) {
+                synchronized(backing) {
+                    backing.clear()
+                    backing += rows
+                }
+            }
+        }
+        val q = MeshRepublishQueue(store, { clock })
+        val ev = report()
+        assertTrue(q.enqueue(ev, clock + 1_000))
+
+        q.flush(
+            publish = {
+                q.clear()
+                false
+            },
+            onPublished = {},
+        )
+        assertEquals(0, q.size())
+    }
+
+    @Test
+    fun `MeshRuntime close detaches interop listener from road service`() {
+        build()
+        val runtime = MeshRuntime(
+            link = radio,
+            scheduler = scheduler,
+            roads = service,
+            republishStorage = storage,
+            ledgerStorage = storage,
+            channelName = { "#roadstr" },
+            nowSeconds = { clock },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        runtime.close()
+        // Delivering a relay report after runtime.close() must not forward to the bridge/radio.
+        radio.sentDatagrams.clear()
+        runtime.configure({ MeshBridgeConfig(receive = true, send = true, nostrToMesh = true) }, { here })
+        relayDelivers(report())
+        assertTrue(radio.sentDatagrams.isEmpty())
+    }
 }

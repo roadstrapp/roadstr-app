@@ -89,7 +89,7 @@ sealed interface MeshCoreState {
     data object AwaitingChannel : MeshCoreState
 
     /** The radio works, but the shared Roadstr channel is not on it yet. */
-    data class ChannelMissing(val device: MeshCoreDevice) : MeshCoreState
+    data class ChannelMissing(val device: MeshCoreDevice, val noFreeSlot: Boolean = false) : MeshCoreState
 
     data class Ready(
         val device: MeshCoreDevice,
@@ -151,8 +151,14 @@ class MeshCoreClient(
         val onReply: (Protocol.Inbound?) -> Unit,
     )
 
+    private class PendingRetry(
+        val onResult: (MeshCoreSendResult) -> Unit,
+        var task: NativeScheduledTask? = null,
+    )
+
     private val lock = Any()
     private val queue = ArrayDeque<Command>()
+    private val pendingRetries = LinkedHashSet<PendingRetry>()
     private var inFlight: Command? = null
     private var timeoutTask: NativeScheduledTask? = null
     private var reconnectTask: NativeScheduledTask? = null
@@ -163,6 +169,7 @@ class MeshCoreClient(
     private var failures = 0
     private var device: MeshCoreDevice? = null
     private var channelIndex: Int? = null
+    private var channelSlots: Int = Protocol.CHANNEL_SLOTS
     private var draining = false
     private var drainAgain = false
     private var drainSteps = 0
@@ -185,18 +192,19 @@ class MeshCoreClient(
     /** Disconnects and stops retrying. Anything waiting for the radio is told it was lost. */
     override fun stop() = locked {
         wanted = false
+        generation++
         teardownLocked()
         link.close()
         _state.value = MeshCoreState.Off
     }
 
     private fun connectLocked() {
-        reconnectTask?.cancel()
-        reconnectTask = null
+        teardownLocked()
         val attempt = ++generation
         linkReady = false
         device = null
         channelIndex = null
+        channelSlots = Protocol.CHANNEL_SLOTS
         _state.value = MeshCoreState.Connecting
         link.open(
             object : MeshCoreLink.Listener {
@@ -249,10 +257,16 @@ class MeshCoreClient(
         abandoned += queue
         inFlight = null
         queue.clear()
+        val retries = ArrayList(pendingRetries)
+        pendingRetries.clear()
         draining = false
         drainAgain = false
         linkReady = false
         for (command in abandoned) command.onReply(null)
+        for (retry in retries) {
+            retry.task?.cancel()
+            deferred += { retry.onResult(MeshCoreSendResult.Lost) }
+        }
     }
 
     // ── handshake ───────────────────────────────────────────────────────────────────────────────
@@ -271,6 +285,7 @@ class MeshCoreClient(
             val details = reply as? Protocol.Inbound.DeviceInfo ?: return@enqueueLocked handshakeFailed(reply)
             device = MeshCoreDevice(info.name, info.publicKeyPrefix, details.firmwareCode, details.version, details.model)
             val slots = (details.maxChannels ?: Protocol.CHANNEL_SLOTS).coerceIn(1, Protocol.CHANNEL_SLOTS)
+            channelSlots = slots
             findChannelLocked(0, slots)
         }
     }
@@ -323,8 +338,8 @@ class MeshCoreClient(
     }
 
     private fun findEmptySlotLocked(slot: Int, found: MeshCoreDevice, name: String, secret: ByteArray) {
-        if (slot >= Protocol.CHANNEL_SLOTS) {
-            failLocked(MeshCoreProblem.ProtocolError)
+        if (slot >= channelSlots) {
+            _state.value = MeshCoreState.ChannelMissing(found, noFreeSlot = true)
             return
         }
         val answers: (Protocol.Inbound) -> Boolean = { it is Protocol.Inbound.ChannelInfo || it is Protocol.Inbound.Error }
@@ -499,8 +514,17 @@ class MeshCoreClient(
             return
         }
         val attempt = generation
-        scheduler.schedule(RETRY_FULL_QUEUE_MILLIS) {
-            locked { if (attempt == generation) sendLocked(frame, attemptsLeft, onResult) }
+        val retry = PendingRetry(onResult)
+        pendingRetries += retry
+        retry.task = scheduler.schedule(RETRY_FULL_QUEUE_MILLIS) {
+            locked {
+                if (!pendingRetries.remove(retry)) return@locked
+                if (attempt == generation) {
+                    sendLocked(frame, attemptsLeft, onResult)
+                } else {
+                    deferred += { onResult(MeshCoreSendResult.Lost) }
+                }
+            }
         }
     }
 
