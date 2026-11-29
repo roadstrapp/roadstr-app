@@ -21,7 +21,6 @@ object OfflineSttSpeechEngineFactory : SpeechEngineFactory {
 
     private fun reasonFor(error: OfflineSttException) = when (error) {
         is OfflineSttException.Unsupported -> SpeechUnavailableReason.UnsupportedDevice
-        is OfflineSttException.ModelUnavailable -> SpeechUnavailableReason.ModelRejected
         else -> SpeechUnavailableReason.Failed
     }
 

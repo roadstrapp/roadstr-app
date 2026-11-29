@@ -90,6 +90,10 @@ class SpeechEngineProvider(
         }
     }
 
+    /** Launches preload in the provider scope so short captures don't wait for loading on exit. */
+    fun preloadInBackground(block: suspend () -> Unit): kotlinx.coroutines.Deferred<Unit> =
+        scope.async(Dispatchers.Default) { block() }
+
     suspend fun <T> use(modelFile: File, languageHint: String?, block: (SpeechEngine) -> T): T =
         mutex.withLock {
             idleJob?.cancel()
@@ -184,18 +188,17 @@ class SpeechRecognitionRunner(
         if (state != SpeechModelFileState.Ready) {
             return SpeechOutcome.Unavailable(SpeechUnavailableReason.ModelMissing)
         }
-        return coroutineScope {
-            // The model loads while the user speaks, so there is no wait after they stop.
-            val loadState = LoadState()
-            val loading = async(Dispatchers.Default) { preload(hint, loadState) }
-            listener.onPhase(SpeechPhase.Listening)
-            prepareRefiner(languageTag)
-            when (val captured = capture(listener, loadState)) {
-                is Captured.Audio -> transcribe(captured.pcm, hint, loading, loadState, listener, languageTag)
-                Captured.NothingHeard -> SpeechOutcome.NothingHeard
-                Captured.Cancelled -> SpeechOutcome.Cancelled
-                is Captured.Unavailable -> SpeechOutcome.Unavailable(captured.reason)
-            }
+        // The model loads in the provider's own scope while the user speaks, so cancelling or silence
+        // returns immediately instead of holding the overlay open until model load finishes.
+        val loadState = LoadState()
+        val loading = engines.preloadInBackground { preload(hint, loadState) }
+        listener.onPhase(SpeechPhase.Listening)
+        prepareRefiner(languageTag)
+        return when (val captured = capture(listener, loadState)) {
+            is Captured.Audio -> transcribe(captured.pcm, hint, loading, loadState, listener, languageTag)
+            Captured.NothingHeard -> SpeechOutcome.NothingHeard
+            Captured.Cancelled -> SpeechOutcome.Cancelled
+            is Captured.Unavailable -> SpeechOutcome.Unavailable(captured.reason)
         }
     }
 

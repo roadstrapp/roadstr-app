@@ -135,7 +135,7 @@ class OkHttpNativeVoiceDownloadTransport(
 
         override fun close() {
             response.close()
-            if (!call.isExecuted()) call.cancel()
+            if (!call.isCanceled()) call.cancel()
         }
     }
 }

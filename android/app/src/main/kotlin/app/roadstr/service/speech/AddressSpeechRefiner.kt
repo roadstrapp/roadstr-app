@@ -6,7 +6,9 @@ import app.roadstr.core.speech.StreetIndex
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -33,11 +35,12 @@ class AddressSpeechRefiner(
         }
     }
 
-    override suspend fun refine(text: String, languageTag: String): String {
-        val index = streetIndex()
-        val italian = languageTag.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT) == "it"
-        return SpokenAddressRefiner.refine(text, index, italian)
-    }
+    override suspend fun refine(text: String, languageTag: String): String =
+        withContext(Dispatchers.Default) {
+            val index = streetIndex()
+            val italian = languageTag.substringBefore('-').substringBefore('_').lowercase(Locale.ROOT) == "it"
+            SpokenAddressRefiner.refine(text, index, italian)
+        }
 
     private suspend fun streetIndex(): StreetIndex? {
         val waiting = synchronized(this) { pending }

@@ -122,7 +122,8 @@ object NativeVoiceInferencePolicy {
         output.putAscii("data")
         output.putInt(dataBytes)
         samples.forEach { sample ->
-            val pcm = (sample.coerceIn(-1f, 1f) * 32_767f).roundToInt().toShort()
+            val safe = if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
+            val pcm = (safe * 32_767f).roundToInt().toShort()
             output.putShort(pcm)
         }
         return output.array()

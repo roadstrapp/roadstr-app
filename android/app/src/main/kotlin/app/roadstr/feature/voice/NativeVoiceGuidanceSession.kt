@@ -12,11 +12,15 @@ data class NativeVoiceUtterance(
     val maneuver: Boolean,
     val departure: Boolean = false,
     val submittedAtMillis: Long,
+    val startedAtMillis: Long = submittedAtMillis,
 )
 
 sealed interface NativeVoiceDirective {
-    data class Start(val utterance: NativeVoiceUtterance, val interruptCurrent: Boolean) :
-        NativeVoiceDirective
+    data class Start(
+        val utterance: NativeVoiceUtterance,
+        val interruptCurrent: Boolean,
+        val evictedId: Long? = null,
+    ) : NativeVoiceDirective
 
     data class Queued(val utterance: NativeVoiceUtterance, val evictedId: Long?) : NativeVoiceDirective
     data class Dropped(val reason: NativeVoiceDropReason) : NativeVoiceDirective
@@ -57,9 +61,12 @@ class NativeVoiceGuidanceSession {
         if (clean == lastAmbientText && elapsed(nowMillis, lastAmbientAtMillis) < AMBIENT_DEDUP_MILLIS) {
             return NativeVoiceDirective.Dropped(NativeVoiceDropReason.DuplicateAmbient)
         }
-        lastAmbientText = clean
-        lastAmbientAtMillis = nowMillis
-        submitLocked(clean, priority = false, maneuver = false, nowMillis = nowMillis)
+        val directive = submitLocked(clean, priority = false, maneuver = false, nowMillis = nowMillis)
+        if (directive is NativeVoiceDirective.Start || directive is NativeVoiceDirective.Queued) {
+            lastAmbientText = clean
+            lastAmbientAtMillis = nowMillis
+        }
+        directive
     }
 
     fun submitPriority(
@@ -104,17 +111,20 @@ class NativeVoiceGuidanceSession {
         ) {
             return NativeVoiceDirective.Dropped(NativeVoiceDropReason.DuplicateManeuver)
         }
-        lastManeuverText = clean
-        lastManeuverAtMillis = nowMillis
-        lastManeuverWasImminent = imminent
         val prefix = UnitFormatter(imperial).ttsDistancePrefix(distanceMetres, languageCode)
-        submitLocked(
+        val directive = submitLocked(
             text = if (prefix.isEmpty()) clean else "$prefix$clean",
             priority = true,
             maneuver = !imminent,
             forceQueue = current?.departure == true || pending.any { it.departure },
             nowMillis = nowMillis,
         )
+        if (directive is NativeVoiceDirective.Start || directive is NativeVoiceDirective.Queued) {
+            lastManeuverText = clean
+            lastManeuverAtMillis = nowMillis
+            lastManeuverWasImminent = imminent
+        }
+        directive
     }
 
     fun noteChainedMention(instruction: String, languageCode: String, nowMillis: Long) =
@@ -124,13 +134,14 @@ class NativeVoiceGuidanceSession {
             lastManeuverWasImminent = false
         }
 
-    fun finish(utteranceId: Long): NativeVoiceDirective = synchronized(lock) {
+    fun finish(utteranceId: Long, nowMillis: Long? = null): NativeVoiceDirective = synchronized(lock) {
         if (current?.id != utteranceId) return NativeVoiceDirective.None
         current = null
         val next = if (pending.isEmpty()) null else pending.removeFirst()
         if (next != null) {
-            current = next
-            return NativeVoiceDirective.Start(next, interruptCurrent = false)
+            val started = if (nowMillis != null) next.copy(startedAtMillis = nowMillis) else next
+            current = started
+            return NativeVoiceDirective.Start(started, interruptCurrent = false)
         }
         if (externalCueCount == 0) NativeVoiceDirective.ReleaseFocus else NativeVoiceDirective.HoldFocus
     }
@@ -171,10 +182,10 @@ class NativeVoiceGuidanceSession {
             current = utterance
             return NativeVoiceDirective.Start(utterance, interruptCurrent = false)
         }
-        if (departure && !active.departure && elapsed(nowMillis, active.submittedAtMillis) < MIN_AUDIBLE_MILLIS) {
+        if (departure && !active.departure) {
             return displaceWithDeparture(utterance, active)
         }
-        if (forceQueue || !priority || elapsed(nowMillis, active.submittedAtMillis) < MIN_AUDIBLE_MILLIS) {
+        if (forceQueue || !priority || elapsed(nowMillis, active.startedAtMillis) < MIN_AUDIBLE_MILLIS) {
             return enqueue(utterance)
         }
         if (maneuver && active.maneuver) {
@@ -190,9 +201,9 @@ class NativeVoiceGuidanceSession {
         displaced: NativeVoiceUtterance,
     ): NativeVoiceDirective {
         pending.addFirst(displaced)
-        if (pending.size > MAX_PENDING) pending.removeLast()
+        val evicted = if (pending.size > MAX_PENDING) pending.removeLast().id else null
         current = departure
-        return NativeVoiceDirective.Start(departure, interruptCurrent = true)
+        return NativeVoiceDirective.Start(departure, interruptCurrent = true, evictedId = evicted)
     }
 
     private fun enqueue(utterance: NativeVoiceUtterance): NativeVoiceDirective {
@@ -231,12 +242,14 @@ class NativeVoiceGuidanceSession {
 
         fun normalizeOrdinals(text: String, languageCode: String): String =
             ORDINAL.replace(text) { match ->
-                val number = match.groupValues[1].toIntOrNull() ?: 1
+                val number = match.groupValues[1].toIntOrNull()
+                    ?: return@replace match.groupValues[1]
                 ordinalWord(number, languageCode)
             }
 
         private fun ordinalWord(number: Int, languageCode: String): String {
-            val words = when (languageCode) {
+            val primary = languageCode.trim().lowercase().substringBefore('-').substringBefore('_')
+            val words = when (primary) {
                 "it" -> listOf("prima", "seconda", "terza", "quarta", "quinta", "sesta")
                 "es" -> listOf("primera", "segunda", "tercera", "cuarta", "quinta", "sexta")
                 "fr" -> listOf("première", "deuxième", "troisième", "quatrième", "cinquième", "sixième")

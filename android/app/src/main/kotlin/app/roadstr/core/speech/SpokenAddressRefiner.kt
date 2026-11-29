@@ -223,7 +223,10 @@ object SpokenAddressRefiner {
                 at++
                 continue
             }
-            val run = ItalianNumbers.parseRun(tokens.map { it.lower }, at)
+            val clauseEnd = (at until tokens.size).firstOrNull { idx ->
+                tokens[idx].trail.any { it == ',' || it == ';' || it == '.' || it == ':' || it == '!' || it == '?' }
+            }?.plus(1) ?: tokens.size
+            val run = ItalianNumbers.parseRun(tokens.subList(0, clauseEnd).map { it.lower }, at)
             if (run == null || !shouldConvert(tokens, at, run.second, run.first)) {
                 at++
                 continue
@@ -255,12 +258,14 @@ object SpokenAddressRefiner {
         val afterStreetName = previous?.fixed == true
         val hasStreetContext = afterStreetName || tokens.subList(0, at).any { isStreetType(it.core) }
         if (!hasStreetContext) return false
-        if (afterStreetName) return true
+        if (tokens.subList(0, at).any { tok -> tok.trail.any { it == ',' || it == ';' } }) return false
         if (previous != null && previous.lower in articles) return false
         if (next != null && next.lower in months) return false
         // The first word after a bare street type is the name ("via sei febbraio"), not a number.
         if (previous != null && isStreetType(previous.core)) return false
         val atEnd = next == null || last.trail.any { it in ",;.!?" } || next.lower in houseNumberSuffixes
+        if (ambiguous && !atEnd) return false
+        if (afterStreetName) return true
         // Street names that hold a number hold a small one ("Tre Martiri", "Cinque Giornate") or a date
         // (checked above); 10 and over, in front of a town, is a house number.
         val clearlyAHouseNumber = value >= 10 && !ambiguous

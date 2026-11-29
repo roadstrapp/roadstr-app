@@ -47,6 +47,16 @@ class NativeExternalDestinationTest {
                 " ".repeat(NativeExternalDestinationProtocol.MAX_PAYLOAD_BYTES + 1),
             ),
         )
+        assertNull(
+            NativeExternalDestinationProtocol.decodePayload(
+                """{"label":"Fuel\u202ESpot","lat":45,"lon":7}""",
+            ),
+        )
+        assertNull(
+            NativeExternalDestinationProtocol.decodePayload(
+                """{"label":"Fuel\u200BSpot","lat":45,"lon":7}""",
+            ),
+        )
     }
 
     @Test

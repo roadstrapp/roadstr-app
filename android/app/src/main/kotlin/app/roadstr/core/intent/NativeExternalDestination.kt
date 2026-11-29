@@ -81,7 +81,10 @@ object NativeExternalDestinationProtocol {
                 val normalizedLabel = label?.trim()?.takeIf {
                     it.isNotEmpty() &&
                         it.length <= MAX_LABEL_CHARS &&
-                        it.none { character -> Character.isISOControl(character) }
+                        it.none { character ->
+                            Character.isISOControl(character) ||
+                                Character.getType(character) == Character.FORMAT.toInt()
+                        }
                 } ?: return@use null
                 val lat = latitude?.takeIf { it.isFinite() && it in -90.0..90.0 } ?: return@use null
                 val lon = longitude?.takeIf { it.isFinite() && it in -180.0..180.0 } ?: return@use null

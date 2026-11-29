@@ -92,5 +92,8 @@ class NativeVoiceInferencePolicyTest {
         assertTrue(buffer.getShort(44) < 0)
         assertEquals(0, buffer.getShort(46).toInt())
         assertTrue(buffer.getShort(50) > 0)
+
+        val nanWav = NativeVoiceInferencePolicy.encodeMonoPcm16Wav(floatArrayOf(Float.NaN), 16_000)
+        assertEquals(0, ByteBuffer.wrap(nanWav).order(ByteOrder.LITTLE_ENDIAN).getShort(44).toInt())
     }
 }

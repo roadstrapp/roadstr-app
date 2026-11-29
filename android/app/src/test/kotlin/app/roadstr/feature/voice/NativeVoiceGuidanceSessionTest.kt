@@ -162,7 +162,34 @@ class NativeVoiceGuidanceSessionTest {
     @Test
     fun `ordinal normalization preserves all shipped language words`() {
         assertEquals("prima seconda", NativeVoiceGuidanceSession.normalizeOrdinals("1° 2°", "it"))
+        assertEquals("prima seconda", NativeVoiceGuidanceSession.normalizeOrdinals("1° 2°", "it-IT"))
         assertEquals("première sixième", NativeVoiceGuidanceSession.normalizeOrdinals("1° 6°", "fr"))
         assertEquals("third 9", NativeVoiceGuidanceSession.normalizeOrdinals("3° 9°", "de"))
+        assertEquals("999999999999", NativeVoiceGuidanceSession.normalizeOrdinals("999999999999°", "en"))
+    }
+
+    @Test
+    fun `queued window starts on promotion, departure re-queues after window, and dropped maneuvers do not silence dedup`() {
+        val session = NativeVoiceGuidanceSession()
+        val first = session.submitAmbient("hazard", 0) as NativeVoiceDirective.Start
+        val queued = session.submitPriority("queued", maneuver = false, nowMillis = 100) as NativeVoiceDirective.Queued
+        // Queued starts playing only when finished/promoted at t = 5_000.
+        session.finish(first.utterance.id, nowMillis = 5_000)
+        // At t = 5_200, "queued" has only played 200 ms (< 1.3s), so a new priority waits in queue.
+        assertTrue(session.submitPriority("later", maneuver = false, nowMillis = 5_200) is NativeVoiceDirective.Queued)
+
+        val departureSession = NativeVoiceGuidanceSession()
+        departureSession.submitManeuver("Svolta a destra", 0, "it", false, 1_000)
+        val lateDep = departureSession.submitDeparture("Partenza", 5_000) as NativeVoiceDirective.Start
+        assertEquals("Partenza", lateDep.utterance.text)
+        assertEquals(listOf("Svolta a destra"), departureSession.snapshot().pending.map { it.text })
+
+        val dedupSession = NativeVoiceGuidanceSession()
+        dedupSession.submitManeuver("First turn", 200, "en", false, 0)
+        val dropped = dedupSession.submitManeuver("Second turn", 200, "en", false, 2_000)
+        assertEquals(NativeVoiceDropReason.StaleAdvance, (dropped as NativeVoiceDirective.Dropped).reason)
+        // Retrying "Second turn" within 12s after previous stops must not be treated as duplicate.
+        dedupSession.stop()
+        assertTrue(dedupSession.submitManeuver("Second turn", 200, "en", false, 3_000) is NativeVoiceDirective.Start)
     }
 }

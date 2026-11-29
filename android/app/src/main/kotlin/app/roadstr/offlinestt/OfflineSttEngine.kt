@@ -111,8 +111,8 @@ class OfflineSttEngine private constructor(id: Long) : AutoCloseable {
             is IOException -> OfflineSttException.ModelUnavailable(error.message ?: "model unavailable", error)
             is IllegalArgumentException -> OfflineSttException.InvalidAudio(error.message ?: "invalid audio", error)
             is RejectedExecutionException -> OfflineSttException.Busy(error.message ?: "busy")
-            is IllegalStateException -> OfflineSttException.Closed(error.message ?: "closed")
             is CancellationException -> OfflineSttException.Cancelled(error.message ?: "cancelled")
+            is IllegalStateException -> OfflineSttException.Closed(error.message ?: "closed")
             is UnsatisfiedLinkError -> OfflineSttException.Unsupported("native engine missing", error)
             else -> OfflineSttException.Failed(error.message ?: error.javaClass.simpleName, error)
         }

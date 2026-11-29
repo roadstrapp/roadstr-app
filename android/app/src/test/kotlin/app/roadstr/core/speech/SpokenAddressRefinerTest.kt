@@ -156,4 +156,13 @@ class SpokenAddressRefinerTest {
         val index = StreetIndex(listOf("Via Roma", "VIA ROMA", "via  roma", "Roma", "", "Darsena"))
         assertEquals(1, index.size)
     }
+
+    @Test
+    fun punctuationStopsNumberRunsAndTownNumbersAfterCommaAndChecksMonthsAmbiguityBeforeStreet() {
+        assertEquals("via darsena 20, tre ville", refine("via darsena venti, tre ville", index = null))
+        assertEquals("via roma 10, cento", refine("via roma dieci, cento", index = null))
+        assertEquals("Via Roma, quattro castella", refine("via roma, quattro castella"))
+        assertEquals("Via Roma quattro novembre", refine("via roma quattro novembre"))
+        assertEquals("Via Darsena una pizzeria", refine("via darsena una pizzeria"))
+    }
 }

@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,7 +76,19 @@ class AndroidSpeechGateway(
         mutableState.update {
             it.copy(model = NativeSpeechModelStatus.Downloading, downloadFraction = 0.0, problem = null)
         }
-        downloading = background.launch { runDownload() }
+        val job = background.launch { runDownload() }
+        downloading = job
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                mutableState.update { current ->
+                    if (current.model == NativeSpeechModelStatus.Downloading) {
+                        current.copy(model = NativeSpeechModelStatus.NotDownloaded, downloadFraction = 0.0)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
     }
 
     override fun cancelDownload() {
@@ -96,6 +110,7 @@ class AndroidSpeechGateway(
         finishRequested.set(false)
         listening = main.launch {
             val outcome = recognize(languageTag)
+            currentCoroutineContext().ensureActive()
             mutableState.update { it.copy(phase = NativeSpeechPhase.Idle, level = 0f) }
             noteEngineProblem(outcome)
             onOutcome(outcome)
@@ -128,7 +143,9 @@ class AndroidSpeechGateway(
     private suspend fun recognize(languageTag: String): SpeechOutcome = try {
         runner.recognize(languageTag, listener)
     } catch (cancelled: CancellationException) {
-        SpeechOutcome.Cancelled
+        throw cancelled
+    } catch (_: Exception) {
+        SpeechOutcome.Unavailable(SpeechUnavailableReason.Failed)
     }
 
     private val listener = object : SpeechListener {
@@ -154,6 +171,12 @@ class AndroidSpeechGateway(
     /** A model the engine cannot use on this device stays marked as failed instead of failing every tap. */
     private fun noteEngineProblem(outcome: SpeechOutcome) {
         val reason = (outcome as? SpeechOutcome.Unavailable)?.reason ?: return
+        if (reason == SpeechUnavailableReason.ModelMissing) {
+            mutableState.update {
+                it.copy(model = NativeSpeechModelStatus.NotDownloaded, problem = null)
+            }
+            return
+        }
         val permanent = reason == SpeechUnavailableReason.UnsupportedDevice ||
             reason == SpeechUnavailableReason.ModelRejected
         if (!permanent) return
@@ -163,7 +186,13 @@ class AndroidSpeechGateway(
     }
 
     private fun refreshModelState() {
-        val ready = store.state() == SpeechModelFileState.Ready
+        val ready = try {
+            store.state() == SpeechModelFileState.Ready
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
         mutableState.update {
             it.copy(model = if (ready) NativeSpeechModelStatus.Ready else NativeSpeechModelStatus.NotDownloaded)
         }
@@ -172,6 +201,7 @@ class AndroidSpeechGateway(
     private fun CoroutineScope.runDownload() {
         var lastPermille = -1
         try {
+            if (!isActive) throw SpeechModelException.Cancelled()
             store.download(
                 transport,
                 onProgress = { done, total ->
@@ -184,6 +214,8 @@ class AndroidSpeechGateway(
                 isCancelled = { !isActive },
             )
             refreshModelState()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: SpeechModelException) {
             val cancelled = error is SpeechModelException.Cancelled
             mutableState.update {
@@ -193,12 +225,22 @@ class AndroidSpeechGateway(
                     it.copy(model = NativeSpeechModelStatus.NotDownloaded, problem = problemFor(error))
                 }
             }
+        } catch (error: Exception) {
+            mutableState.update {
+                it.copy(
+                    model = NativeSpeechModelStatus.NotDownloaded,
+                    downloadFraction = 0.0,
+                    problem = problemFor(error),
+                )
+            }
         }
     }
 
-    private fun problemFor(error: SpeechModelException) = when (error) {
+    private fun problemFor(error: Throwable) = when (error) {
         is SpeechModelException.InsufficientStorage -> NativeSpeechProblem.Storage
         is SpeechModelException.Integrity -> NativeSpeechProblem.Integrity
+        is java.io.IOException -> NativeSpeechProblem.Network
+        is IllegalStateException -> NativeSpeechProblem.Storage
         else -> NativeSpeechProblem.Network
     }
 

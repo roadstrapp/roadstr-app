@@ -251,6 +251,17 @@ class SpeechRecognitionTest {
     }
 
     @Test
+    fun nothingHeardReturnsImmediatelyWithoutWaitingForSlowModelPreload() = runBlocking {
+        val slowFactory = FakeFactory(delayMillis = 2_000)
+        val started = System.nanoTime()
+        val outcome = runner(readyStore(), provider(slowFactory)) { FakeSource(noise(9_000)) }
+            .recognize("it", RecordingListener())
+        val elapsedMillis = (System.nanoTime() - started) / 1_000_000L
+        assertEquals(SpeechOutcome.NothingHeard, outcome)
+        assertTrue("Expected fast return on silence, took ${elapsedMillis}ms", elapsedMillis < 1_000L)
+    }
+
+    @Test
     fun lowMemoryFallsBackInsteadOfLoadingTheModel() = runBlocking {
         val factory = FakeFactory()
         val outcome = runner(readyStore(), provider(factory, memory = 10)) { FakeSource(noise(300), endlessSilence = true) }

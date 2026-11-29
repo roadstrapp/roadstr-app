@@ -40,12 +40,12 @@ class StreetGazetteer(
     )
 
     /** The street names for [point] if they are already on the phone and fresh; never touches the network. */
-    @Synchronized
     fun cached(point: GeoPoint): StreetIndex? {
         val cell = cellOf(point)
-        recent[cell]?.let { return it }
+        synchronized(this) { recent[cell] }?.let { return it }
         val names = readFile(cell) ?: return null
-        return remember(cell, StreetIndex(names))
+        val built = StreetIndex(names)
+        return synchronized(this) { recent[cell] ?: remember(cell, built) }
     }
 
     /** The street names for [point], fetched if they are not on the phone. Null if they cannot be had now. */
@@ -65,7 +65,8 @@ class StreetGazetteer(
                 val names = parse(text)
                 overpass.noteSuccess()
                 writeFile(cell, names)
-                synchronized(this) { return remember(cell, StreetIndex(names)) }
+                val built = StreetIndex(names)
+                return synchronized(this) { remember(cell, built) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
