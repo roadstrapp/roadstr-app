@@ -5,6 +5,7 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoutingResponseProtocolParityTest {
@@ -23,9 +24,38 @@ class RoutingResponseProtocolParityTest {
     fun `native routing response normalization reproduces every Dart case`() {
         assertEquals(59, rows.size)
         for (fields in rows) {
+            // The Dart client read only the first OSRM leg; Kotlin reads every leg (see the
+            // multi-leg test below), so this fixture, whose second leg holds one stray step,
+            // no longer matches the Dart output by design.
+            if ("${fields[0]}/${fields[1]}" in knownDivergences) continue
             val actual = evaluate(fields)
             assertEquals("${fields[0]}/${fields[1]}", decode(fields[6]), actual)
         }
+    }
+
+    private val knownDivergences = setOf(
+        "osrm/complex-maneuvers",
+        // Valhalla 27 (leaving a roundabout) is "continue", not a second "roundabout", and 37/38
+        // are merges; the Dart table announced every roundabout twice.
+        "valhalla/all-maneuvers",
+    )
+
+    @Test
+    fun `an OSRM route with a via stop keeps the instructions after the stop`() {
+        fun step(type: String, modifier: String?, lon: Double, name: String) =
+            """{"maneuver":{"type":"$type"${modifier?.let { ",\"modifier\":\"$it\"" } ?: ""},"location":[$lon,45.0]},""" +
+                """"distance":100.0,"duration":10.0,"name":"$name"}"""
+        val body = """{"code":"Ok","routes":[{"distance":400.0,"duration":40.0,
+            "geometry":{"type":"LineString","coordinates":[[9.0,45.0],[9.001,45.0],[9.002,45.0],[9.003,45.0]]},
+            "legs":[
+              {"steps":[${step("depart", null, 9.0, "A")},${step("turn", "right", 9.001, "B")},${step("arrive", null, 9.0015, "B")}]},
+              {"steps":[${step("depart", null, 9.0015, "B")},${step("turn", "left", 9.002, "C")},${step("arrive", null, 9.003, "C")}]}
+            ]}]}"""
+        val route = RoutingResponseProtocol.parseOsrmRoutes(body, "en").single()
+        val directions = route.steps.map { it.direction }
+        assertEquals(1, directions.count { it == "arrive" })
+        assertEquals("arrive", directions.last())
+        assertTrue(directions.count { it == "turn" } >= 2)
     }
 
     @Test
@@ -62,7 +92,7 @@ class RoutingResponseProtocolParityTest {
                         exitNumber = 21,
                         roundaboutArmCount = 2,
                         exitLabel = "X".repeat(33),
-                        roadName = "Removed with invalid decorations",
+                        roadName = "Kept after invalid decorations",
                         roadRef = "SS1",
                     ),
                 ),
@@ -77,8 +107,9 @@ class RoutingResponseProtocolParityTest {
         assertNull(cleaned.steps.last().exitNumber)
         assertNull(cleaned.steps.last().roundaboutArmCount)
         assertNull(cleaned.steps.last().exitLabel)
-        assertEquals("", cleaned.steps.last().roadName)
-        assertEquals("", cleaned.steps.last().roadRef)
+        // Removing bad exit decorations used to erase the road name and ref too.
+        assertEquals("Kept after invalid decorations", cleaned.steps.last().roadName)
+        assertEquals("SS1", cleaned.steps.last().roadRef)
 
         assertThrows(RoutingResponseException::class.java) {
             RoutingResponseProtocol.validate(

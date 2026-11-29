@@ -36,9 +36,17 @@ class RoutingProviderConfigProtocolParityTest {
                 "issue=${result.issue.fixtureName};" +
                 "reads=${if (result.readsCredentials) 1 else 0};" +
                 "migration=${result.legacyApiKeyMigration ?: "-"}"
-            assertEquals(fields[0], decode(fields[2]), actual)
+            // Kotlin deliberately differs from the Dart client here: GraphHopper Cloud must not keep
+            // a stale self-hosted server, or every request (with the user's position) goes there.
+            val expected = knownDivergences[fields[0]] ?: decode(fields[2])
+            assertEquals(fields[0], expected, actual)
         }
     }
+
+    private val knownDivergences = mapOf(
+        "graphhopper-cloud-retains-stale-server-field" to
+            "provider=graphHopper;api=key;server=-;issue=none;reads=1;migration=-",
+    )
 
     private val RoutingProvider.fixtureName: String
         get() = when (this) {

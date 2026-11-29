@@ -395,12 +395,9 @@ object RoutingResponseProtocol {
                 continue
             }
             changed = true
-            output += RoutingResponseStep(
-                instruction = step.instruction,
-                direction = step.direction,
-                modifier = step.modifier,
-                distanceM = step.distanceM,
-                location = step.location,
+            // copy(), not the constructor: rebuilding the step dropped its road name and ref,
+            // so the HUD lost the street name whenever an exit label was too long.
+            output += step.copy(
                 exitNumber = if (badNumber) null else step.exitNumber,
                 roundaboutArmCount = if (badArmCount) null else step.roundaboutArmCount,
                 exitLabel = if (badLabel) null else step.exitLabel,
@@ -478,14 +475,26 @@ object RoutingResponseProtocol {
     private fun parseOsrmRoute(route: Map<*, *>, languageCode: String): RoutingParsedRoute {
         val legs = route["legs"] as? List<*>
         if (legs.isNullOrEmpty()) fail("OSRM response missing legs")
-        val leg = legs.first() as Map<*, *>
         val geometry = route["geometry"] as Map<*, *>
         val rawCoordinates = geometry["coordinates"] as List<*>
         checkPointCount(rawCoordinates.size)
         val coordinates = rawCoordinates.map(::coordinate)
 
+        // Every leg, not just the first: a route with via stops has one leg per stop, and reading
+        // only legs.first() lost every instruction after the first stop. The "arrive" that ends
+        // each intermediate leg is dropped; only the last one reaches the destination.
+        val rawSteps = legs.flatMapIndexed { index, rawLeg ->
+            val legSteps = (rawLeg as Map<*, *>)["steps"] as? List<*> ?: emptyList<Any?>()
+            if (index == legs.lastIndex) {
+                legSteps
+            } else {
+                legSteps.filterNot { raw ->
+                    ((raw as? Map<*, *>)?.get("maneuver") as? Map<*, *>)?.get("type") == "arrive"
+                }
+            }
+        }
         val steps = mutableListOf<RoutingResponseStep>()
-        for (rawStep in leg["steps"] as? List<*> ?: emptyList<Any?>()) {
+        for (rawStep in rawSteps) {
             val step = rawStep as Map<*, *>
             val maneuver = step["maneuver"] as Map<*, *>
             val providerDirection = maneuver["type"] as? String ?: "straight"
@@ -638,8 +647,13 @@ object RoutingResponseProtocol {
         23 -> "fork" to "right"
         24 -> "fork" to "left"
         25 -> "merge" to ""
-        26, 27 -> "roundabout" to ""
+        26 -> "roundabout" to ""
+        // 27 is leaving the roundabout entered at 26; as a second "roundabout" step it made the
+        // HUD and the voice announce the same roundabout twice.
+        27 -> "continue" to "straight"
         28, 29 -> "ferry" to "straight"
+        37 -> "merge" to "right"
+        38 -> "merge" to "left"
         else -> "continue" to "straight"
     }
 
@@ -674,6 +688,8 @@ object RoutingResponseProtocol {
         6 -> "roundabout" to ""
         7 -> "fork" to "right"
         8 -> "turn" to "uturn right"
+        // U_TURN_UNKNOWN: still a U-turn, which the reroute policy must see on a motorway.
+        -98 -> "turn" to "uturn"
         else -> "continue" to "straight"
     }
 

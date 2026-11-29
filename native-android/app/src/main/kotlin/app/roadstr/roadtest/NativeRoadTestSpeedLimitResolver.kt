@@ -94,7 +94,7 @@ internal class NativeRoadTestSpeedLimitResolver(
      */
     suspend fun forbidsUTurn(point: SearchResponsePoint): Boolean? =
         withTimeoutOrNull(UTURN_LOOKUP_TIMEOUT_MILLIS) {
-            try {
+            val valhalla = try {
                 RoadUTurnClassifier.decide(
                     RoadUTurnClassifier.parseValhallaLocate(valhallaLocateBody(point))
                         ?: throw IOException("Valhalla locate: unexpected body"),
@@ -102,18 +102,25 @@ internal class NativeRoadTestSpeedLimitResolver(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                try {
-                    RoadUTurnClassifier.decide(
-                        RoadUTurnClassifier.parseOverpassWays(
-                            overpassWaysBody(point),
-                            GeoPoint(point.latitude, point.longitude),
-                        ) ?: throw IOException("Overpass: unexpected body"),
-                    )
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                }
+                null
+            }
+            // Valhalla's road class can say "motorway/trunk", but not `motorroad=yes` or
+            // `expressway=yes` on a primary or secondary road, so its "no" is not conclusive:
+            // ask Overpass, which reads those tags. Taking the "no" as final let a reroute
+            // start with a U-turn on such a road at 100 km/h.
+            if (valhalla == true) return@withTimeoutOrNull true
+            try {
+                RoadUTurnClassifier.decide(
+                    RoadUTurnClassifier.parseOverpassWays(
+                        overpassWaysBody(point),
+                        GeoPoint(point.latitude, point.longitude),
+                    ) ?: throw IOException("Overpass: unexpected body"),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Neither source could say: null lets the caller fall back on speed.
+                null
             }
         }
 

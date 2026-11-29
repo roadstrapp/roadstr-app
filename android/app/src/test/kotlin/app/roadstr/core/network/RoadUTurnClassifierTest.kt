@@ -61,8 +61,12 @@ class RoadUTurnClassifierTest {
             {"distance":9.0,"edge":{"classification":{"classification":"motorway"},"use":"road"}}]}]"""
         assertEquals(false, RoadUTurnClassifier.decide(RoadUTurnClassifier.parseValhallaLocate(residential)!!))
 
+        // A primary_link slip road is a ramp to Valhalla, but turning round is not forbidden on it
+        // (Overpass agrees); a motorway ramp keeps its motorway class.
         val ramp = """[{"edges":[{"distance":3.0,"edge":{"classification":{"classification":"primary"},"use":"ramp"}}]}]"""
-        assertEquals(true, RoadUTurnClassifier.decide(RoadUTurnClassifier.parseValhallaLocate(ramp)!!))
+        assertEquals(false, RoadUTurnClassifier.decide(RoadUTurnClassifier.parseValhallaLocate(ramp)!!))
+        val motorwayRamp = """[{"edges":[{"distance":3.0,"edge":{"classification":{"classification":"motorway","link":true},"use":"ramp"}}]}]"""
+        assertEquals(true, RoadUTurnClassifier.decide(RoadUTurnClassifier.parseValhallaLocate(motorwayRamp)!!))
 
         assertNull(RoadUTurnClassifier.parseValhallaLocate("not json"))
         assertNull(RoadUTurnClassifier.decide(RoadUTurnClassifier.parseValhallaLocate("""[{"edges":[]}]""")!!))

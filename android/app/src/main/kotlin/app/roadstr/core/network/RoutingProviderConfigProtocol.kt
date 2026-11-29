@@ -73,7 +73,10 @@ object RoutingProviderConfigProtocol {
         return RoutingProviderConfiguration(
             provider = provider,
             apiKey = apiKey,
-            graphHopperServer = server,
+            // Only the self-hosted provider uses the stored server. Keeping it for GraphHopper
+            // Cloud sent every route request, with the user's coordinates and no cloud key, to a
+            // server the user had stopped using.
+            graphHopperServer = server.takeUnless { providerKey == "graphhopper_public" },
             issue = issue,
             readsCredentials = true,
             legacyApiKeyMigration = legacyMigration,

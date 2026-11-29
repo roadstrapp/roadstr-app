@@ -30,9 +30,15 @@ object RoadUTurnClassifier {
             tags["motorroad"]?.toString() == "yes" ||
             tags["expressway"]?.toString() == "yes"
 
-    /** Valhalla keeps `motorway_link` as class `motorway` with the link flag, and marks ramps by `use`. */
+    /**
+     * Valhalla keeps `motorway_link` as class `motorway` with the link flag, and marks ramps by `use`.
+     * A ramp forbids turning round only when it belongs to a motorway or trunk: Valhalla also marks
+     * primary_link, secondary_link and tertiary_link as ramps, which the Overpass reading
+     * (motorway_link and trunk_link only) never forbids, so the two sources disagreed.
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun forbidsUTurnByValhalla(classification: String?, use: String?): Boolean =
-        classification in FORBIDDEN_VALHALLA_CLASS || use == "ramp"
+        classification in FORBIDDEN_VALHALLA_CLASS
 
     /**
      * True when the nearest road (together with any road tied with it) forbids a U-turn, false when it
