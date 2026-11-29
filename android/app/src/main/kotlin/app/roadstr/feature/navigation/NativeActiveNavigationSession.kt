@@ -104,6 +104,7 @@ class NativeActiveNavigationSession(
     private var externalSpeedLimitKmh: Int? = null
     private var nowLabel = ""
     private var minimumDestinationDistanceMeters = Double.POSITIVE_INFINITY
+    private var reversedSamples = 0
     private var rerouteSequence = 0L
     private var pendingReroute: NativeNavigationRerouteRequest? = null
     private var voiceCueSequence = 0L
@@ -148,9 +149,11 @@ class NativeActiveNavigationSession(
     /** Refreshes the Overpass fallback used when the route carries no maxspeed annotation. */
     fun updateExternalSpeedLimit(revision: Long, speedLimitKmh: Int?): Boolean = synchronized(lock) {
         if (revision != this.revision || route == null) return false
-        require(speedLimitKmh == null || speedLimitKmh in 5..300)
-        if (externalSpeedLimitKmh == speedLimitKmh) return false
-        externalSpeedLimitKmh = speedLimitKmh
+        // A lookup value outside 5..300 km/h is treated as "no limit known", never thrown:
+        // callers run this inside coroutines, where the old require() crashed the app.
+        val limit = speedLimitKmh?.takeIf { it in 5..300 }
+        if (externalSpeedLimitKmh == limit) return false
+        externalSpeedLimitKmh = limit
         val currentRoute = route ?: return false
         hudSession.update(
             revision = revision,
@@ -216,6 +219,7 @@ class NativeActiveNavigationSession(
         this.nowLabel = nowLabel.take(MAX_NOW_LABEL_CHARS)
         minimumDestinationDistanceMeters = Double.POSITIVE_INFINITY
         pendingReroute = null
+        reversedSamples = 0
         resetVoiceCues()
         offRouteDetector.reset()
         publish()
@@ -326,6 +330,8 @@ class NativeActiveNavigationSession(
         )
         if (!hudSession.show(nextRevision, nextInput, nowLabel)) {
             overlaySession.clearRoute(nextRevision)
+            // The trip ends here, so its HUD must not stay on screen with the old instruction.
+            hudSession.hide(nextRevision)
             finishStopped(nextRevision)
             return false
         }
@@ -454,6 +460,13 @@ class NativeActiveNavigationSession(
             normalRadius
         }
         if (distance < effectiveRadius) return true
+        // A destination set back from the road (a POI 25 m off it) is never within the tight
+        // last-step radius, and a driver who parks there never "moves away" either. Stopped at
+        // the end of the route, within the normal radius, counts as arrived.
+        val atRouteEnd = progressMeters >= (cumulative.lastOrNull() ?: 0.0) - END_OF_ROUTE_METERS
+        if (onLastStep && atRouteEnd && distance < normalRadius && speedKilometresPerHour < STOPPED_SPEED_KMH) {
+            return true
+        }
         return onLastStep &&
             minimumDestinationDistanceMeters <= CLOSEST_APPROACH_RADIUS_METERS &&
             distance > minimumDestinationDistanceMeters + MOVING_AWAY_MARGIN_METERS
@@ -475,14 +488,18 @@ class NativeActiveNavigationSession(
             speedKilometresPerHour > REVERSE_DIRECTION_MIN_SPEED_KMH &&
             headingDegrees != null
         ) {
-            currentRoute.steps.getOrNull(passedStepIndex + 1)?.let { step ->
-                val expected = GeoMath.bearingBetween(point.toGeoPoint(), step.location.toGeoPoint())
-                angularDifference(headingDegrees, expected) > REVERSE_DIRECTION_THRESHOLD_DEGREES
+            // Compared with the direction of the route where the car is, not with the bearing to
+            // the next manoeuvre: on a hairpin or a cloverleaf loop that bearing points behind a
+            // car going the right way, and one fix 30 m off the line used to trigger a reroute.
+            routeLocalBearingAt(point.toGeoPoint())?.let { local ->
+                angularDifference(headingDegrees, local.bearingDegrees) > REVERSE_DIRECTION_THRESHOLD_DEGREES
             } ?: false
         } else {
             false
         }
-        if (!deviated && !reversed) return
+        reversedSamples = if (reversed) reversedSamples + 1 else 0
+        if (!deviated && reversedSamples < REVERSED_SAMPLES_TO_REROUTE) return
+        reversedSamples = 0
         pendingReroute = NativeNavigationRerouteRequest(
             sequence = ++rerouteSequence,
             revision = revision,
@@ -625,6 +642,7 @@ class NativeActiveNavigationSession(
         nowLabel = ""
         minimumDestinationDistanceMeters = Double.POSITIVE_INFINITY
         pendingReroute = null
+        reversedSamples = 0
         resetVoiceCues()
         offRouteDetector.reset()
     }
@@ -633,6 +651,10 @@ class NativeActiveNavigationSession(
         if (voiceMuted) return
         val stepIndex = passedStepIndex + 1
         val step = currentRoute.steps.getOrNull(stepIndex) ?: return
+        // Arrival is spoken once, by the arrival check, as on the Flutter map: announcing the
+        // "arrive" step as a manoeuvre said it twice more before the car got there.
+        val direction = step.direction.trim().lowercase(java.util.Locale.ROOT)
+        if (direction == "arrive" || direction == "depart") return
         val maneuverProgress = stepCumulative.getOrNull(stepIndex) ?: return
         val remaining = (maneuverProgress - progressMeters).coerceAtLeast(0.0)
         val thresholds = NativeNavigationGuidance.thresholds(speedKilometresPerHour, mode)
@@ -748,6 +770,9 @@ class NativeActiveNavigationSession(
         const val MIN_REROUTE_SPEED_KMH = 1.0
         const val REVERSE_DIRECTION_MIN_SPEED_KMH = 20.0
         const val REVERSE_DIRECTION_THRESHOLD_DEGREES = 135.0
+        const val REVERSED_SAMPLES_TO_REROUTE = 2
+        const val END_OF_ROUTE_METERS = 30.0
+        const val STOPPED_SPEED_KMH = 5.0
         const val ROUTE_SEGMENT_BACK_WINDOW = 100
         const val ROUTE_SEGMENT_AHEAD_WINDOW = 500
         const val ROUTE_SEGMENT_RECOVERY_METERS = 100.0

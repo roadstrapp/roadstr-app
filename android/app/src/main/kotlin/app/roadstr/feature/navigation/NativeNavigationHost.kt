@@ -141,11 +141,31 @@ class NativeNavigationHost(
         )
     }
 
+    private var lastSpeedLimitAtMillis: Long? = null
+    private var lastSpeedLimitPoint: SearchResponsePoint? = null
+
     private fun refreshSpeedLimit(fix: NativeShellGpsFix) {
         if (speedLimitJob?.isActive == true) return
         val point = SearchResponsePoint(fix.point.latitude, fix.point.longitude)
+        // At most every 15 s or 200 m: one lookup per fix (about 2 Hz) would hit the public
+        // Overpass rate limits within minutes once the lookup is implemented.
+        val now = elapsedRealtimeMillis()
+        val lastAt = lastSpeedLimitAtMillis
+        val lastPoint = lastSpeedLimitPoint
+        if (lastAt != null && lastPoint != null && now - lastAt < SPEED_LIMIT_MIN_INTERVAL_MILLIS &&
+            app.roadstr.core.geo.GeoMath.distanceMeters(
+                app.roadstr.core.geo.GeoPoint(lastPoint.latitude, lastPoint.longitude),
+                app.roadstr.core.geo.GeoPoint(point.latitude, point.longitude),
+            ) < SPEED_LIMIT_MIN_DISTANCE_METERS
+        ) {
+            return
+        }
+        lastSpeedLimitAtMillis = now
+        lastSpeedLimitPoint = point
         speedLimitJob = scope.launch {
-            val limit = runCatching { speedLimit(point) }.getOrNull()
+            // A value outside 5..300 km/h (0, a 3 km/h living street) is ignored, not passed
+            // to the session, whose require() would throw inside this coroutine.
+            val limit = runCatching { speedLimit(point) }.getOrNull()?.takeIf { it in 5..300 }
             session.updateExternalSpeedLimit(session.state.value.revision, limit)
         }
     }
@@ -201,13 +221,20 @@ class NativeNavigationHost(
             } catch (_: Exception) {
                 null
             }
-            if (route == null) {
+            // A route the session cannot use (zero duration, a collapsed polyline, a refused
+            // overlay revision) is a failed reroute, not an uncaught exception in this scope
+            // and not a request left pending for the rest of the trip.
+            val accepted = route != null && try {
+                session.completeReroute(request.sequence, route)
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+            if (accepted) {
+                backoff.reset()
+            } else {
                 // The request stays pending through the wait, so the session raises no new one until it is released.
                 wait(backoff.nextDelayMillis())
                 session.failReroute(request.sequence)
-            } else {
-                backoff.reset()
-                session.completeReroute(request.sequence, route)
             }
         }
     }
@@ -240,6 +267,8 @@ class NativeNavigationHost(
     }
 
     private companion object {
+        const val SPEED_LIMIT_MIN_INTERVAL_MILLIS = 15_000L
+        const val SPEED_LIMIT_MIN_DISTANCE_METERS = 200.0
         const val ARRIVAL_GRACE_MILLIS = 12_000L
     }
 }

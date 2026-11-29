@@ -11,6 +11,7 @@ import app.roadstr.feature.map.NativeRouteOverlaySession
 import app.roadstr.feature.route.NativeRouteTransportMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -213,6 +214,46 @@ class NativeActiveNavigationSessionTest {
             ),
         )
         assertEquals(near, session.state.value.voiceCue)
+    }
+
+    @Test
+    fun `the arrive step is never announced as a manoeuvre`() {
+        val points = listOf(point(0.0), point(100.0), point(200.0))
+        val route = RoutingParsedRoute(
+            polyline = points,
+            steps = listOf(step("Depart", "depart", points[0]), step("Arrive", "arrive", points[2])),
+            totalDistanceM = 200.0,
+            totalDurationS = 40.0,
+        )
+        val session = NativeActiveNavigationSession(NativeNavigationHudSession(), preparedOverlay(route, revision = 30))
+        assertTrue(session.startNavigation(30, route))
+        session.submitFix(1, points[0].toMapPoint(), 10.0, 0.0)
+        session.submitFix(2, points[1].toMapPoint(), 10.0, 0.0)
+        assertNull(session.state.value.voiceCue)
+    }
+
+    @Test
+    fun `an out-of-range speed limit is ignored instead of crashing`() {
+        val route = route()
+        val session = NativeActiveNavigationSession(NativeNavigationHudSession(), preparedOverlay(route, revision = 31))
+        assertTrue(session.startNavigation(31, route))
+        assertFalse(session.updateExternalSpeedLimit(31, 3))
+        assertFalse(session.updateExternalSpeedLimit(31, 0))
+        assertTrue(session.updateExternalSpeedLimit(31, 50))
+    }
+
+    @Test
+    fun `stopping at the end of the route arrives at a destination set back from the road`() {
+        // The POI is 25 m off the road; the tight last-step radius (10 m with good GPS) and
+        // the "moving away" rule meant a driver parked there never arrived.
+        val route = route()
+        val destination = NativeMapPoint(point(200.0).latitude, 25.0 / 111_320.0)
+        val session = NativeActiveNavigationSession(NativeNavigationHudSession(), preparedOverlay(route, revision = 32))
+        assertTrue(session.startNavigation(32, route, destination))
+        session.submitFix(1, point(150.0).toMapPoint(), 8.0, 0.0, accuracyMeters = 5.0)
+        assertFalse(session.state.value.arrived)
+        session.submitFix(2, point(200.0).toMapPoint(), 0.0, 0.0, accuracyMeters = 5.0)
+        assertTrue(session.state.value.arrived)
     }
 
     private fun NativeActiveNavigationSession.startNavigation(

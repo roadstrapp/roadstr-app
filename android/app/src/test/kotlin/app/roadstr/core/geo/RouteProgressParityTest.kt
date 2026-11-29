@@ -1,6 +1,7 @@
 package app.roadstr.core.geo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RouteProgressParityTest {
@@ -39,4 +40,19 @@ class RouteProgressParityTest {
     }
 
     private fun Double.roundToHalf(): Double = kotlin.math.round(this * 2.0) / 2.0
+
+    @Test
+    fun `sparse motorway vertices do not send progress to the return carriageway`() {
+        // Outbound north with vertices 3 km apart, then back south on a carriageway 30 m east
+        // with a vertex every 50 m. A car on the outbound road at 1.5 km is far from every
+        // outbound vertex but right on an outbound segment.
+        val metre = 1.0 / 111_320.0
+        val outbound = listOf(0.0, 3_000.0, 6_000.0).map { GeoPoint(it * metre, 0.0) }
+        val inbound = (6_000 downTo 0 step 50).map { GeoPoint(it * metre, 30.0 * metre) }
+        val route = outbound + inbound
+        val car = GeoPoint(1_500.0 * metre, 0.0)
+
+        val index = RouteProgress.nearestIndexNear(route, car, hint = 0)
+        assertTrue("index $index should be on the outbound leg", index <= 2)
+    }
 }
