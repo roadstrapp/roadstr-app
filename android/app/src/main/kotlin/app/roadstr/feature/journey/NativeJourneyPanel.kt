@@ -140,13 +140,14 @@ fun NativeJourneyPanel(
                 AchievementCatalogContent(
                     snapshot,
                     languageCode,
+                    imperial,
                     publicBadgesConfigured,
                     publicBadgeStates,
                     onShowPublicBadge,
                     onHideCatalog,
                 )
             } else {
-                JourneyDashboardContent(snapshot, imperial, onShowCatalog, onClear, syncSnapshot, syncEnabled, onSync, onClose)
+                JourneyDashboardContent(snapshot, languageCode, imperial, onShowCatalog, onClear, syncSnapshot, syncEnabled, onSync, onClose)
             }
         }
     }
@@ -155,6 +156,7 @@ fun NativeJourneyPanel(
 @Composable
 private fun JourneyDashboardContent(
     snapshot: JourneySnapshot,
+    languageCode: String,
     imperial: Boolean,
     onShowCatalog: () -> Unit,
     onClear: () -> Unit,
@@ -230,7 +232,7 @@ private fun JourneyDashboardContent(
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Text(stringResource(R.string.native_journey_sync_title), fontWeight = FontWeight.Bold)
-                        Text(syncStatus(syncSnapshot), style = MaterialTheme.typography.bodySmall)
+                        Text(syncStatus(syncSnapshot, languageCode), style = MaterialTheme.typography.bodySmall)
                         if (syncSnapshot.potentialOverlaps > 0) {
                             Text(
                                 stringResource(R.string.native_journey_sync_overlap, syncSnapshot.potentialOverlaps),
@@ -317,7 +319,7 @@ private fun JourneyDashboardContent(
 }
 
 @Composable
-private fun syncStatus(snapshot: JourneySyncSnapshot): String = when (snapshot.phase) {
+private fun syncStatus(snapshot: JourneySyncSnapshot, languageCode: String): String = when (snapshot.phase) {
     JourneySyncPhase.IDLE -> if (snapshot.localChangesPending) {
         stringResource(R.string.native_journey_sync_pending)
     } else {
@@ -325,20 +327,22 @@ private fun syncStatus(snapshot: JourneySyncSnapshot): String = when (snapshot.p
     }
     JourneySyncPhase.SYNCING -> stringResource(R.string.native_journey_syncing)
     JourneySyncPhase.SYNCED -> snapshot.lastSuccessfulSyncEpochMillis?.let {
+        val locale = languageCode.takeIf { it.isNotBlank() }?.let(Locale::forLanguageTag) ?: Locale.getDefault()
         stringResource(
             R.string.native_journey_sync_success,
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)),
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(it)),
         )
     } ?: stringResource(R.string.native_journey_sync_idle)
     JourneySyncPhase.SIGNER_REQUIRED -> stringResource(R.string.native_journey_sync_signer)
     JourneySyncPhase.CRYPTO_UNAVAILABLE -> stringResource(R.string.native_journey_sync_crypto)
-    JourneySyncPhase.ERROR -> snapshot.detail ?: stringResource(R.string.native_journey_sync_error)
+    JourneySyncPhase.ERROR -> stringResource(R.string.native_journey_sync_error)
 }
 
 @Composable
 private fun AchievementCatalogContent(
     snapshot: JourneySnapshot,
     languageCode: String,
+    imperial: Boolean,
     publicBadgesConfigured: Boolean,
     publicBadgeStates: Map<String, JourneyPublicBadgeState>,
     onShowPublicBadge: (JourneyAchievement) -> Unit,
@@ -362,6 +366,7 @@ private fun AchievementCatalogContent(
             AchievementRow(
                 state,
                 languageCode,
+                imperial,
                 publicBadgesConfigured,
                 publicBadgeStates[state.definition.id],
                 onShowPublicBadge,
@@ -396,6 +401,7 @@ private fun JourneyHeader(title: String, onClose: () -> Unit) {
 private fun AchievementRow(
     state: JourneyAchievementState,
     languageCode: String,
+    imperial: Boolean,
     publicBadgesConfigured: Boolean,
     publicBadgeState: JourneyPublicBadgeState?,
     onShowPublicBadge: (JourneyAchievement) -> Unit,
@@ -421,7 +427,7 @@ private fun AchievementRow(
                 maxLines = 2,
             )
             Text(
-                String.format(Locale.ROOT, "%,d km", definition.thresholdMeters / 1_000L),
+                UnitFormatter(imperial).formatDistance(definition.thresholdMeters.toDouble()),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (state.unlocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )

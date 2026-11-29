@@ -23,12 +23,12 @@ object JourneyRecordCodec {
                 sessions.forEach { session ->
                     output.writeUTF(session.id)
                     output.writeUTF(session.deviceId)
-                    output.writeInt(session.mode.ordinal)
+                    output.writeInt(session.mode.wireCode)
                     output.writeLong(session.startedAtEpochMillis)
                     output.writeLong(session.endedAtEpochMillis ?: -1L)
                     output.writeLong(session.validatedMeters)
                     output.writeLong(session.uncertainMeters)
-                    output.writeInt(session.status.ordinal)
+                    output.writeInt(session.status.wireCode)
                     output.writeInt(session.formatVersion)
                 }
                 val unlocks = record.unlocks.distinctBy { it.achievementId }
@@ -61,13 +61,13 @@ object JourneyRecordCodec {
                 JourneySession(
                     id = input.readUTF(),
                     deviceId = input.readUTF(),
-                    mode = JourneyMode.entries.getOrNull(input.readInt())
+                    mode = JourneyMode.fromWireCode(input.readInt())
                         ?: error("Invalid journey mode"),
                     startedAtEpochMillis = input.readLong(),
                     endedAtEpochMillis = input.readLong().takeIf { it >= 0L },
                     validatedMeters = input.readLong(),
                     uncertainMeters = input.readLong(),
-                    status = JourneySessionStatus.entries.getOrNull(input.readInt())
+                    status = JourneySessionStatus.fromWireCode(input.readInt())
                         ?: error("Invalid journey status"),
                     formatVersion = input.readInt(),
                 )

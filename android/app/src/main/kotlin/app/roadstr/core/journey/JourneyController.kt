@@ -59,7 +59,7 @@ class JourneyController(
             uncertainMeters = 0L,
             status = JourneySessionStatus.ACTIVE,
         )
-        record = record.copy(sessions = record.sessions + session)
+        record = reconcile(record.copy(sessions = record.sessions + session), startedAtEpochMillis)
         validator = JourneyDistanceValidator(mode)
         lastCheckpointMeters = 0L
         lastCheckpointAt = startedAtEpochMillis
@@ -151,6 +151,7 @@ class JourneyController(
     }
 
     fun replaceAfterCorrection(sessions: List<JourneySession>): Boolean = synchronized(lock) {
+        if (active() != null) return false
         if (sessions.any { it.status == JourneySessionStatus.ACTIVE || it.status == JourneySessionStatus.PAUSED }) {
             return false
         }
@@ -184,7 +185,8 @@ class JourneyController(
     }
 
     private fun active(): JourneySession? = record.sessions.singleOrNull {
-        it.status == JourneySessionStatus.ACTIVE || it.status == JourneySessionStatus.PAUSED
+        it.deviceId == deviceId &&
+            (it.status == JourneySessionStatus.ACTIVE || it.status == JourneySessionStatus.PAUSED)
     }
 
     private fun replace(session: JourneySession) {
@@ -194,19 +196,39 @@ class JourneyController(
     private fun recover(value: JourneyRecord): JourneyRecord {
         val now = nowEpochMillis()
         val sessions = value.sessions.distinctBy { it.id }.map { session ->
-            if (session.status == JourneySessionStatus.ACTIVE || session.status == JourneySessionStatus.PAUSED) {
+            if (session.deviceId == deviceId &&
+                (session.status == JourneySessionStatus.ACTIVE || session.status == JourneySessionStatus.PAUSED)
+            ) {
                 session.copy(
                     status = JourneySessionStatus.INTERRUPTED,
                     endedAtEpochMillis = now.coerceAtLeast(session.startedAtEpochMillis),
                 )
-            } else session
+            } else {
+                session
+            }
         }
         return reconcile(value.copy(sessions = sessions), now)
     }
 
     private fun reconcile(value: JourneyRecord, at: Long): JourneyRecord {
-        val total = JourneyStatisticsCalculator.calculate(value.sessions, at, zoneId).totalMeters
-        return value.copy(unlocks = AchievementCatalog.reconcile(total, value.unlocks, at))
+        val capped = capSessions(value.sessions)
+        val total = JourneyStatisticsCalculator.calculate(capped, at, zoneId).totalMeters
+        return value.copy(sessions = capped, unlocks = AchievementCatalog.reconcile(total, value.unlocks, at))
+    }
+
+    private fun capSessions(sessions: List<JourneySession>): List<JourneySession> {
+        val distinct = sessions.distinctBy { it.id }
+        if (distinct.size <= JourneyRecordCodec.MAX_SESSIONS) return distinct
+        val localActive = distinct.filter {
+            it.deviceId == deviceId &&
+                (it.status == JourneySessionStatus.ACTIVE || it.status == JourneySessionStatus.PAUSED)
+        }
+        val activeIds = localActive.mapTo(hashSetOf()) { it.id }
+        val newestOthers = distinct
+            .filterNot { it.id in activeIds }
+            .sortedByDescending { it.startedAtEpochMillis }
+            .take((JourneyRecordCodec.MAX_SESSIONS - localActive.size).coerceAtLeast(0))
+        return (localActive + newestOthers).sortedBy { it.startedAtEpochMillis }
     }
 
     private fun snapshot(newlyUnlocked: List<JourneyAchievement> = emptyList()): JourneySnapshot {
@@ -224,7 +246,7 @@ class JourneyController(
     }
 
     private fun publish(persistNow: Boolean, newlyUnlocked: List<JourneyAchievement> = _state.value.newlyUnlocked) {
-        if (persistNow) persist(record)
+        if (persistNow) runCatching { persist(record) }
         _state.value = snapshot(newlyUnlocked)
     }
 

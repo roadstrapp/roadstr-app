@@ -91,8 +91,8 @@ class NativeActivityInboxPresentationTest {
         val decoded = NativeActivityInboxProtocol.decodeNormalized(raw)
 
         assertEquals(NativeActivityInboxProtocol.MAX_ENTRIES, decoded.size)
-        assertEquals(100, decoded.first().createdAtSeconds)
-        assertEquals(1, decoded.last().createdAtSeconds)
+        assertEquals(120, decoded.first().createdAtSeconds)
+        assertEquals(21, decoded.last().createdAtSeconds)
     }
 
     @Test
@@ -112,6 +112,20 @@ class NativeActivityInboxPresentationTest {
         assertEquals(NativeActivityInboxProtocol.MAX_ENTRIES, write.items.size)
         assertEquals(id(500), write.items.first().id)
         assertFalse(write.normalizedValue.contains(id(100)))
+
+        // Recording an older event when already at MAX_ENTRIES must drop the oldest item, not a newer one.
+        val lateOldWrite = NativeActivityInboxProtocol.record(PUBKEY, write.items, zap(600, createdAt = 2))!!
+        assertFalse(lateOldWrite.items.any { it.createdAtSeconds == 2L })
+        assertTrue(lateOldWrite.items.any { it.id == id(500) })
+
+        // encodeNormalized must sort descending before taking MAX_ENTRIES so newest tail items aren't clipped.
+        val oldestFirst = List(NativeActivityInboxProtocol.MAX_ENTRIES + 5) { idx ->
+            zap(idx + 1, createdAt = (idx + 1).toLong())
+        }
+        val reEncoded = NativeActivityInboxProtocol.decodeNormalized(
+            NativeActivityInboxProtocol.encodeNormalized(oldestFirst),
+        )
+        assertEquals((NativeActivityInboxProtocol.MAX_ENTRIES + 5).toLong(), reEncoded.first().createdAtSeconds)
     }
 
     @Test

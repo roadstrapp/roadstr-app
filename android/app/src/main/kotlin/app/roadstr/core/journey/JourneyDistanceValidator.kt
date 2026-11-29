@@ -65,7 +65,6 @@ class JourneyDistanceValidator(private val mode: JourneyMode) {
             GeoPoint(sample.latitude, sample.longitude),
         )
         if (distance < 0.01) {
-            anchor = sample
             return JourneyDistanceUpdate(JourneyFixDecision.DUPLICATE)
         }
         if (sample.accuracyMeters > limits.maxAccuracyMeters) {
@@ -93,8 +92,8 @@ class JourneyDistanceValidator(private val mode: JourneyMode) {
             limits.minimumMovementMeters,
             min(MAX_JITTER_FLOOR_METERS, (previous.accuracyMeters + sample.accuracyMeters) * ACCURACY_JITTER_FACTOR),
         )
-        anchor = sample
         if (distance <= jitterFloor) return JourneyDistanceUpdate(JourneyFixDecision.STATIONARY)
+        anchor = sample
         return JourneyDistanceUpdate(
             JourneyFixDecision.ACCEPTED,
             validatedDeltaMeters = takeWholeValidated(distance),

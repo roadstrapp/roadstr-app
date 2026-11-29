@@ -6,20 +6,28 @@ import java.util.UUID
 
 const val JOURNEY_FORMAT_VERSION = 1
 
-enum class JourneyMode {
-    CAR,
-    MOTORCYCLE,
-    BICYCLE,
-    WALKING,
-    TRANSIT,
-    OTHER,
+enum class JourneyMode(val wireCode: Int) {
+    CAR(0),
+    MOTORCYCLE(1),
+    BICYCLE(2),
+    WALKING(3),
+    TRANSIT(4),
+    OTHER(5);
+
+    companion object {
+        fun fromWireCode(code: Int): JourneyMode? = entries.firstOrNull { it.wireCode == code }
+    }
 }
 
-enum class JourneySessionStatus {
-    ACTIVE,
-    PAUSED,
-    COMPLETED,
-    INTERRUPTED,
+enum class JourneySessionStatus(val wireCode: Int) {
+    ACTIVE(0),
+    PAUSED(1),
+    COMPLETED(2),
+    INTERRUPTED(3);
+
+    companion object {
+        fun fromWireCode(code: Int): JourneySessionStatus? = entries.firstOrNull { it.wireCode == code }
+    }
 }
 
 data class JourneySession(

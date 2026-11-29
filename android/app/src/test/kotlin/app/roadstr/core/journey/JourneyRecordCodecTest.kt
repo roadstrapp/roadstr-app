@@ -74,5 +74,41 @@ class JourneyRecordCodecTest {
         assertEquals(2, controller.state.value.record.sessions.size)
         assertFalse(controller.merge(controller.state.value.record))
     }
+
+    @Test
+    fun `remote active session does not block local device, correction respects active trip, and oversized sessions cap safely`() {
+        val remoteActive = session("remote-active", 500L, JourneySessionStatus.ACTIVE).copy(deviceId = "remote-device-01")
+        var throwOnPersist = false
+        val controller = JourneyController(
+            JourneyRecord(listOf(remoteActive)),
+            deviceId = "local-device-01",
+            enabled = true,
+            persist = { if (throwOnPersist) error("disk full") },
+            nowEpochMillis = { 10_000L },
+            newId = { "local-session-01" },
+        )
+        assertNull(controller.state.value.activeSession)
+
+        val local = controller.start(JourneyMode.CAR)
+        assertNotNull(local)
+        assertEquals("local-session-01", controller.state.value.activeSession?.id)
+        assertFalse(controller.replaceAfterCorrection(emptyList()))
+        assertNotNull(controller.state.value.activeSession)
+
+        throwOnPersist = true
+        assertNotNull(controller.complete(endedAtEpochMillis = 20_000L))
+        throwOnPersist = false
+
+        val hugeRemote = (1..(JourneyRecordCodec.MAX_SESSIONS + 10)).map { idx ->
+            session("hist-$idx".padEnd(10, '0'), 100L).copy(
+                deviceId = "remote-device-01",
+                startedAtEpochMillis = idx.toLong(),
+                endedAtEpochMillis = idx.toLong() + 10L,
+            )
+        }
+        assertTrue(controller.merge(JourneyRecord(hugeRemote)))
+        assertTrue(controller.state.value.record.sessions.size <= JourneyRecordCodec.MAX_SESSIONS)
+        assertEquals(JourneyMode.WALKING, JourneyMode.fromWireCode(JourneyMode.WALKING.wireCode))
+    }
 }
 

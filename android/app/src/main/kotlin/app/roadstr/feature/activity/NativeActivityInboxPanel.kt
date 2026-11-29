@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +26,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,9 +62,17 @@ fun NativeActivityInboxPanel(
 ) {
     if (snapshot.status == NativeActivityInboxStatus.Hidden) return
     val title = stringResource(R.string.native_activity_title)
-    LaunchedEffect(snapshot.revision, snapshot.status, snapshot.unreadCount) {
-        if (snapshot.status == NativeActivityInboxStatus.Ready && snapshot.unreadCount > 0) {
-            onViewed(snapshot.revision)
+    val currentViewed = rememberUpdatedState(onViewed)
+    val initialUnread = remember(snapshot.revision) {
+        snapshot.status == NativeActivityInboxStatus.Ready && snapshot.unreadCount > 0
+    }
+    var markedRead by remember(snapshot.revision) { mutableStateOf(false) }
+    DisposableEffect(snapshot.revision) {
+        onDispose {
+            if (!markedRead && initialUnread) {
+                markedRead = true
+                currentViewed.value(snapshot.revision)
+            }
         }
     }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -76,7 +89,13 @@ fun NativeActivityInboxPanel(
             shadowElevation = 8.dp,
         ) {
             Column(modifier = Modifier.navigationBarsPadding()) {
-                ActivityHeader(title, snapshot.unreadCount) { onClose(snapshot.revision) }
+                ActivityHeader(title, snapshot.unreadCount) {
+                    if (!markedRead && (initialUnread || snapshot.unreadCount > 0)) {
+                        markedRead = true
+                        currentViewed.value(snapshot.revision)
+                    }
+                    onClose(snapshot.revision)
+                }
                 when (snapshot.status) {
                     NativeActivityInboxStatus.LoggedOut -> ActivityEmptyState(
                         symbol = "♙",
@@ -188,7 +207,7 @@ private fun ColumnScope.ActivityRows(items: List<NativeActivityNotification>) {
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        itemsIndexed(items = items, key = { index, item -> "$index:${item.id}" }) { _, item ->
+        items(items = items, key = NativeActivityNotification::id) { item ->
             ActivityCard(item, locale)
         }
     }

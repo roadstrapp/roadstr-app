@@ -71,17 +71,23 @@ object NativeActivityInboxProtocol {
             null
         } ?: return emptyList()
 
-        val decoded = ArrayList<NativeActivityNotification>(minOf(values.size, MAX_ENTRIES))
-        for (value in values) {
-            if (decoded.size == MAX_ENTRIES) break
-            val item = (value as? Map<*, *>)?.let(::decodeItem) ?: continue
-            decoded += item
-        }
-        return immutable(decoded.sortedByDescending(NativeActivityNotification::createdAtSeconds))
+        val sorted = values.asSequence()
+            .mapNotNull { (it as? Map<*, *>)?.let(::decodeItem) }
+            .distinctBy(NativeActivityNotification::id)
+            .sortedByDescending(NativeActivityNotification::createdAtSeconds)
+            .take(MAX_ENTRIES)
+            .toList()
+        return immutable(sorted)
     }
 
     fun encodeNormalized(items: Iterable<NativeActivityNotification>): String = NostrJson.encode(
-        items.mapNotNull(::normalize).take(MAX_ENTRIES).map(::encodedItem),
+        items.asSequence()
+            .mapNotNull(::normalize)
+            .distinctBy(NativeActivityNotification::id)
+            .sortedByDescending(NativeActivityNotification::createdAtSeconds)
+            .take(MAX_ENTRIES)
+            .map(::encodedItem)
+            .toList(),
     )
 
     fun record(
@@ -91,15 +97,18 @@ object NativeActivityInboxProtocol {
     ): NativeActivityInboxWrite? {
         requirePubkey(pubkey)
         val normalized = normalize(notification) ?: return null
-        val existing = current.mapNotNull(::normalize)
+        val existing = current.asSequence()
+            .mapNotNull(::normalize)
+            .distinctBy(NativeActivityNotification::id)
+            .sortedByDescending(NativeActivityNotification::createdAtSeconds)
             .take(MAX_ENTRIES)
             .toMutableList()
         if (existing.any { it.id == normalized.id }) return null
-        existing.add(0, normalized)
-        if (existing.size > MAX_ENTRIES) {
-            existing.subList(MAX_ENTRIES, existing.size).clear()
-        }
-        return write(pubkey, existing)
+        existing += normalized
+        val trimmed = existing
+            .sortedByDescending(NativeActivityNotification::createdAtSeconds)
+            .take(MAX_ENTRIES)
+        return write(pubkey, trimmed)
     }
 
     fun markAllRead(

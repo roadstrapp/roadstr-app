@@ -53,5 +53,25 @@ class JourneyDistanceValidatorTest {
         assertEquals(JourneyFixDecision.TELEPORT, walking.accept(fast).decision)
         assertEquals(JourneyFixDecision.ACCEPTED, car.accept(fast).decision)
     }
+
+    @Test
+    fun `stationary ticks keep old anchor so slow steady walking accumulates distance`() {
+        val validator = JourneyDistanceValidator(JourneyMode.WALKING)
+        assertEquals(JourneyFixDecision.ANCHOR, validator.accept(sample(latitude = 45.0, time = 1_000L, speed = 1.0)).decision)
+        var acceptedTotal = 0L
+        // Step north ~1.1m per 2s tick (below 2.0m jitterFloor per tick).
+        for (i in 1..6) {
+            val update = validator.accept(
+                sample(
+                    latitude = 45.0 + i * 0.00001,
+                    time = 1_000L + i * 2_000L,
+                    accuracy = 2.0,
+                    speed = 0.6,
+                ),
+            )
+            acceptedTotal += update.validatedDeltaMeters
+        }
+        assertTrue("Expected slow walking to accumulate distance, got $acceptedTotal", acceptedTotal > 0L)
+    }
 }
 
