@@ -237,6 +237,17 @@ object NativeRoutePlanningPresenter {
         }
     }
 
+    fun isValidRoute(route: RoutingParsedRoute): Boolean =
+        route.polyline.size in 2..NativeRouteOverlaySession.MAX_SESSION_ROUTE_POINTS &&
+            route.totalDistanceM.isFinite() &&
+            route.totalDistanceM > 0.0 &&
+            route.totalDurationS.isFinite() &&
+            route.totalDurationS > 0.0 &&
+            route.polyline.all { point ->
+                point.latitude.isFinite() && point.latitude in -90.0..90.0 &&
+                    point.longitude.isFinite() && point.longitude in -180.0..180.0
+            }
+
     private fun normalizeText(value: String?, limit: Int): String? = value
         ?.replace(controls, " ")
         ?.trim()
@@ -269,6 +280,7 @@ class NativeRoutePlanningSession(
     private var revision = NativeRoutePlanningSnapshot.NO_ROUTE_PLANNING_REVISION
     private var imperial = initialImperial
     private var nextStopId = 1L
+    private var autoFilledOrigin = false
     private var candidates: List<NativeRoutePlanningCandidate> = emptyList()
 
     val state: StateFlow<NativeRoutePlanningSnapshot> = _state.asStateFlow()
@@ -284,14 +296,16 @@ class NativeRoutePlanningSession(
     ): Boolean = synchronized(lock) {
         require(revision >= 0) { "Route planner revision must be non-negative" }
         if (revision <= this.revision) return false
+        val queries = (stopQueries ?: listOf(destinationQuery)).take(MAX_STOPS)
+        if (queries.isEmpty()) return false
         if (!overlaySession.clearRoute(revision)) return false
         this.revision = revision
         candidates = emptyList()
-        val queries = (stopQueries ?: listOf(destinationQuery)).take(MAX_STOPS)
-        if (queries.isEmpty()) return false
+        val normalizedOrigin = query(originQuery)
+        autoFilledOrigin = normalizedOrigin.isNotBlank()
         _state.value = NativeRoutePlanningSnapshot.hidden(revision).copy(
             status = NativeRoutePlanningStatus.Planner,
-            originQuery = query(originQuery),
+            originQuery = normalizedOrigin,
             stops = queries.map { NativeRoutePlannerStop(nextStopId++, query(it)) },
             hasGps = hasGps,
             mode = mode,
@@ -310,6 +324,7 @@ class NativeRoutePlanningSession(
     ): Boolean = synchronized(lock) {
         require(revision >= 0) { "Saved route revision must be non-negative" }
         if (revision <= this.revision) return false
+        if (!NativeRoutePlanningPresenter.isValidRoute(route)) return false
         val candidate = NativeRoutePlanningCandidate(route)
         val cards = NativeRoutePlanningPresenter.alternatives(listOf(candidate), imperial)
         if (!overlaySession.submitAlternatives(revision, listOf(candidate.overlay()), 0)) return false
@@ -356,18 +371,20 @@ class NativeRoutePlanningSession(
     fun syncGps(hasGps: Boolean, localizedLabel: String): Boolean = synchronized(lock) {
         val current = _state.value
         if (current.status == NativeRoutePlanningStatus.Hidden || current.hasGps == hasGps) return false
-        _state.value = current.copy(
-            hasGps = hasGps,
-            originQuery = if (
-                hasGps &&
+        val updatedOrigin = when {
+            hasGps &&
                 current.status == NativeRoutePlanningStatus.Planner &&
-                current.originQuery.isBlank()
-            ) {
+                !autoFilledOrigin &&
+                current.originQuery.isBlank() -> {
+                autoFilledOrigin = true
                 query(localizedLabel)
-            } else {
-                current.originQuery
-            },
-        )
+            }
+            !hasGps &&
+                current.status == NativeRoutePlanningStatus.Planner &&
+                current.originQuery.trim() == localizedLabel.trim() -> ""
+            else -> current.originQuery
+        }
+        _state.value = current.copy(hasGps = hasGps, originQuery = updatedOrigin)
         true
     }
 
@@ -413,7 +430,11 @@ class NativeRoutePlanningSession(
 
     fun selectMode(revision: Long, mode: NativeRouteTransportMode): Boolean = synchronized(lock) {
         val current = _state.value
-        if (revision != this.revision || current.status == NativeRoutePlanningStatus.Hidden || current.mode == mode) {
+        if (
+            revision != this.revision ||
+            (current.status != NativeRoutePlanningStatus.Planner && current.status != NativeRoutePlanningStatus.Alternatives) ||
+            current.mode == mode
+        ) {
             return false
         }
         _state.value = current.copy(

@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,8 +92,9 @@ fun NativeRoutePlanningPanel(
     modifier: Modifier = Modifier,
 ) {
     AnimatedContent(
-        targetState = snapshot.status,
+        targetState = snapshot,
         modifier = modifier,
+        contentKey = { it.status },
         transitionSpec = {
             (fadeIn(tween(260)) + slideInVertically(tween(360)) { height -> height / 5 })
                 .togetherWith(
@@ -101,11 +103,11 @@ fun NativeRoutePlanningPanel(
                 .using(SizeTransform(clip = false, sizeAnimationSpec = { _, _ -> tween(360) }))
         },
         label = "route-panel-transition",
-    ) { status ->
-        when (status) {
+    ) { targetSnapshot ->
+        when (targetSnapshot.status) {
         NativeRoutePlanningStatus.Hidden -> Box(Modifier)
         NativeRoutePlanningStatus.Planner -> PlannerPanel(
-            snapshot = snapshot,
+            snapshot = targetSnapshot,
             onOriginChanged = onOriginChanged,
             onUseMyLocation = onUseMyLocation,
             onStopChanged = onStopChanged,
@@ -122,7 +124,7 @@ fun NativeRoutePlanningPanel(
             modifier = Modifier,
         )
         NativeRoutePlanningStatus.Alternatives -> AlternativesPanel(
-            snapshot = snapshot,
+            snapshot = targetSnapshot,
             onModeChanged = onModeChanged,
             onSelectAlternative = onSelectAlternative,
             onAvoidanceChanged = onAvoidanceChanged,
@@ -132,7 +134,7 @@ fun NativeRoutePlanningPanel(
             modifier = Modifier,
         )
         NativeRoutePlanningStatus.Preview -> PreviewPanel(
-            snapshot = snapshot,
+            snapshot = targetSnapshot,
             onModeChanged = onModeChanged,
             onStart = onStart,
             onCancel = onCancel,
@@ -156,7 +158,6 @@ private fun PlannerPanel(
     onCancel: () -> Unit,
     modifier: Modifier,
 ) {
-    val loading = snapshot.status == NativeRoutePlanningStatus.Loading
     val focusManager = LocalFocusManager.current
     val pane = stringResource(R.string.native_route_calculate)
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -195,7 +196,6 @@ private fun PlannerPanel(
                         )
                         TextButton(
                             onClick = { onOriginChanged("") },
-                            enabled = !loading,
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) { Text("×") }
                     }
@@ -205,14 +205,12 @@ private fun PlannerPanel(
                     value = snapshot.originQuery,
                     onValueChange = onOriginChanged,
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !loading,
                     singleLine = true,
                     label = { Text(stringResource(R.string.native_route_from_hint)) },
                     trailingIcon = if (snapshot.hasGps) {
                         {
                             TextButton(
                                 onClick = onUseMyLocation,
-                                enabled = !loading,
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) { Text("⌖") }
                         }
@@ -229,7 +227,6 @@ private fun PlannerPanel(
                         value = stop.query,
                         onValueChange = { onStopChanged(index, it) },
                         modifier = Modifier.weight(1f),
-                        enabled = !loading,
                         singleLine = true,
                         label = {
                             Text(
@@ -250,36 +247,35 @@ private fun PlannerPanel(
                         Column {
                             TextButton(
                                 onClick = { onMoveStop(index, index - 1) },
-                                enabled = !loading && index > 0,
+                                enabled = index > 0,
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 40.dp),
                             ) { Text("↑") }
                             TextButton(
                                 onClick = { onMoveStop(index, index + 1) },
-                                enabled = !loading && index < snapshot.stops.lastIndex,
+                                enabled = index < snapshot.stops.lastIndex,
                                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 40.dp),
                             ) { Text("↓") }
                         }
                         TextButton(
                             onClick = { onRemoveStop(index) },
-                            enabled = !loading,
                             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         ) { Text("×") }
                     }
                 }
             }
             if (snapshot.stops.size < NativeRoutePlanningSession.MAX_STOPS) {
-                TextButton(onClick = onAddStop, enabled = !loading) {
+                TextButton(onClick = onAddStop) {
                     Text("＋ ${stringResource(R.string.native_route_add_stop)}")
                 }
             }
-            RouteModeRow(snapshot.mode, !loading, onModeChanged)
+            RouteModeRow(snapshot.mode, true, onModeChanged)
             snapshot.failure?.let { failure ->
                 Text(
                     text = stringResource(
                         when (failure) {
                             NativeRoutePlanningFailure.AreaNotDownloaded -> R.string.native_offline_area_missing
                             NativeRoutePlanningFailure.DatasetInvalid -> R.string.native_offline_dataset_invalid
-                            NativeRoutePlanningFailure.Generic -> R.string.native_offline_download_failed
+                            NativeRoutePlanningFailure.Generic -> R.string.native_route_failed
                         },
                     ),
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -292,24 +288,15 @@ private fun PlannerPanel(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onCancel, enabled = !loading) {
+                TextButton(onClick = onCancel) {
                     Text(stringResource(R.string.native_route_cancel))
                 }
                 Button(
                     onClick = onCalculate,
-                    enabled = snapshot.canCalculate && !loading,
+                    enabled = snapshot.canCalculate,
                     modifier = Modifier.sizeIn(minHeight = 48.dp),
                 ) {
-                    if (loading) {
-                        CircularProgressIndicator(modifier = Modifier.sizeIn(maxWidth = 22.dp, maxHeight = 22.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.native_route_loading),
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        )
-                    } else {
-                        Text(stringResource(R.string.native_route_calculate))
-                    }
+                    Text(stringResource(R.string.native_route_calculate))
                 }
             }
             }
@@ -485,7 +472,7 @@ private fun PreviewPanel(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        RouteModeRow(snapshot.mode, true, onModeChanged)
+        RouteModeRow(snapshot.mode, false, onModeChanged)
         Spacer(modifier = Modifier.height(10.dp))
         RouteActions(onCancel = onCancel, onPrimary = onStart)
     }
@@ -499,6 +486,7 @@ private fun RouteBottomSheet(
     content: @Composable () -> Unit,
 ) {
     val pane = title ?: stringResource(R.string.native_route_choose)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     var dragOffset by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         Surface(
@@ -521,18 +509,22 @@ private fun RouteBottomSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(24.dp)
-                        .pointerInput(onDismiss) {
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { change, amount ->
-                                    change.consume()
-                                    dragOffset = (dragOffset + amount).coerceAtLeast(0f)
-                                },
-                                onDragEnd = {
-                                    if (dragOffset >= 120.dp.toPx()) onDismiss()
-                                    dragOffset = 0f
-                                },
-                                onDragCancel = { dragOffset = 0f },
-                            )
+                        .pointerInput(Unit) {
+                            try {
+                                detectVerticalDragGestures(
+                                    onVerticalDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset = (dragOffset + amount).coerceAtLeast(0f)
+                                    },
+                                    onDragEnd = {
+                                        if (dragOffset >= 120.dp.toPx()) currentOnDismiss()
+                                        dragOffset = 0f
+                                    },
+                                    onDragCancel = { dragOffset = 0f },
+                                )
+                            } finally {
+                                dragOffset = 0f
+                            }
                         },
                     contentAlignment = Alignment.Center,
                 ) {

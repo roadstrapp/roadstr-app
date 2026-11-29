@@ -23,4 +23,5 @@
     <string name="native_route_avoid_unpaved">Avoid unpaved roads</string>
     <string name="native_route_duration_min">%1$d min</string>
     <string name="native_route_duration_hour_min">%1$dh %2$dmin</string>
+    <string name="native_route_failed">Could not calculate route</string>
 </resources>

@@ -322,6 +322,63 @@ class NativeRoutePlanningPresentationTest {
         assertTrue(session.useMyLocation(1, "La mia posizione"))
     }
 
+    @Test
+    fun `showCalculatedRoute returns false instead of throwing on oversized saved route`() {
+        val session = session()
+        val oversized = RoutingParsedRoute(
+            polyline = List(NativeRouteOverlaySession.MAX_SESSION_ROUTE_POINTS + 1) { i ->
+                RoutingResponsePoint(45.0 + i * 1e-6, 9.0)
+            },
+            steps = emptyList(),
+            totalDistanceM = 10_000.0,
+            totalDurationS = 600.0,
+            avoidance = RoutingRouteAvoidance.None,
+        )
+        assertFalse(session.showCalculatedRoute(1, oversized, "Milan", NativeRouteTransportMode.Driving))
+        assertEquals(NativeRoutePlanningStatus.Hidden, session.state.value.status)
+    }
+
+    @Test
+    fun `selectMode is refused in Preview so mode cannot diverge from committed route`() {
+        val session = session()
+        readyAlternatives(session)
+        assertTrue(session.confirmSelection(2))
+        assertEquals(NativeRoutePlanningStatus.Preview, session.state.value.status)
+        assertFalse(session.selectMode(2, NativeRouteTransportMode.Cycling))
+        assertEquals(NativeRouteTransportMode.Driving, session.state.value.mode)
+    }
+
+    @Test
+    fun `syncGps auto-fills at most once per revision and clears My location when GPS is lost`() {
+        val session = session()
+        session.showPlanner(revision = 1, originQuery = "La mia posizione", destinationQuery = "Rome", hasGps = true)
+        assertTrue(session.state.value.canCalculate)
+
+        // Losing GPS clears "La mia posizione" so Calculate is disabled.
+        assertTrue(session.syncGps(hasGps = false, localizedLabel = "La mia posizione"))
+        assertEquals("", session.state.value.originQuery)
+        assertFalse(session.state.value.canCalculate)
+
+        // Regaining GPS after user already had/cleared auto-fill must not force-fill again in the same revision.
+        assertTrue(session.syncGps(hasGps = true, localizedLabel = "La mia posizione"))
+        assertEquals("", session.state.value.originQuery)
+    }
+
+    @Test
+    fun `showPlanner validates empty stops before clearing active route overlay`() {
+        val overlay = NativeRouteOverlaySession(0xFF71_58E2L)
+        val session = session(overlay)
+        readyAlternatives(session)
+        assertTrue(session.confirmSelection(2))
+        val revisionBefore = session.state.value.revision
+        val activeBefore = overlay.state.value.snapshot.activeRuns
+
+        assertFalse(session.showPlanner(revision = 3, stopQueries = emptyList()))
+        assertEquals(revisionBefore, session.state.value.revision)
+        assertEquals(NativeRoutePlanningStatus.Preview, session.state.value.status)
+        assertEquals(activeBefore, overlay.state.value.snapshot.activeRuns)
+    }
+
     private fun session(
         overlay: NativeRouteOverlaySession = NativeRouteOverlaySession(0xFF71_58E2L),
     ) = NativeRoutePlanningSession(overlay)
