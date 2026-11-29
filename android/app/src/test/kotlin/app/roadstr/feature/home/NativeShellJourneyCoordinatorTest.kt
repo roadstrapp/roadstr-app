@@ -105,6 +105,29 @@ class NativeShellJourneyCoordinatorTest {
     }
 
     @Test
+    fun `recalculating from My location starts from the current fix, not the earlier one`() {
+        val gateway = FakeGateway()
+        val planner = NativeRoutePlanningSession(NativeRouteOverlaySession(0xFF71_58E2L))
+        val coordinator = NativeShellJourneyCoordinator(
+            gateway = gateway,
+            scope = CoroutineScope(Dispatchers.Unconfined + Job()),
+            searchSession = NativeSearchSession(),
+            routeSession = planner,
+            languageCode = "en",
+        )
+        val home = SearchResponsePoint(51.5074, -0.1278)
+        val office = SearchResponsePoint(51.5155, -0.0922)
+        assertTrue(coordinator.selectDestination("Edinburgh", SearchResponsePoint(55.9533, -3.1883), home, "My location"))
+        assertTrue(coordinator.calculateRoute(planner.state.value, home, "My location"))
+        assertEquals(home, gateway.lastOrigin)
+
+        // Driven 2 km, then a mode or avoidance change recalculates the same planner values.
+        assertTrue(coordinator.calculateRoute(planner.state.value, office, "My location"))
+        assertEquals(office, gateway.lastOrigin)
+        coordinator.close()
+    }
+
+    @Test
     fun `editing unchanged saved stops recalculates their exact coordinates`() {
         val gateway = FakeGateway()
         val planner = NativeRoutePlanningSession(NativeRouteOverlaySession(0xFF71_58E2L))

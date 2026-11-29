@@ -171,12 +171,11 @@ class NativeShellNostrHost internal constructor(
             secret = false,
             numeric = true,
             confirmLabel = R.string.native_nostr_ok,
-            validate = { value -> value.toIntOrNull()?.let { it in 1..300 } == true },
+            // The prompt checks the same 5..300 km/h the report service accepts, converted
+            // first: 200 mph used to pass here and then vanish without a word as 322 km/h.
+            validate = { value -> speedLimitKmh(value, imperial) != null },
             onResult = { result ->
-                result?.toIntOrNull()?.let { entered ->
-                    val kmh = if (imperial) kotlin.math.round(entered * 1.60934).toInt() else entered
-                    reports.editSpeedLimit(event, kmh)
-                }
+                result?.let { speedLimitKmh(it, imperial) }?.let { kmh -> reports.editSpeedLimit(event, kmh) }
             },
         )
     }
@@ -597,4 +596,11 @@ fun NativeShellZapDialog(controller: NativeShellZapController, ui: NativeShellZa
             }
         },
     )
+}
+
+/** The typed limit in km/h when it lies in the range reports accept (5..300 km/h), else null. */
+internal fun speedLimitKmh(typed: String, imperial: Boolean): Int? {
+    val entered = typed.trim().toIntOrNull() ?: return null
+    val kmh = if (imperial) kotlin.math.round(entered * 1.60934).toInt() else entered
+    return kmh.takeIf { it in 5..300 }
 }

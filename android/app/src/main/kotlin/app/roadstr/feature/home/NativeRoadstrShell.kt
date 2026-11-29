@@ -418,6 +418,10 @@ fun NativeRoadstrShell(
         systemDark = isSystemInDarkTheme(),
     )
     val baseContext = LocalContext.current
+    // Kept before the language override below: createConfigurationContext returns a plain
+    // Context, so `LocalContext.current as? Activity` is null once a language is chosen, and
+    // FLAG_SECURE, keep-screen-on, the brightness floor and status-bar colours silently stop.
+    val hostActivity = remember(baseContext) { baseContext.findActivity() }
     val baseConfiguration = LocalConfiguration.current
     val localizedContext = remember(baseContext, baseConfiguration, settingsState.values.languageCode) {
         val language = settingsState.values.languageCode
@@ -455,7 +459,7 @@ fun NativeRoadstrShell(
         val routeFitTopInsetPixels = WindowInsets.statusBars.getTop(density) +
             with(density) { 56.dp.roundToPx() }
         SideEffect {
-            val activity = context as? Activity ?: return@SideEffect
+            val activity = hostActivity ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(activity.window, view)
             controller.isAppearanceLightStatusBars = !themeId.dark
             controller.isAppearanceLightNavigationBars = !themeId.dark
@@ -538,6 +542,10 @@ fun NativeRoadstrShell(
             )
         }
         val transitAlternativeState by transitAlternativeSession.state.collectAsState()
+        // The transit sheets and transit guidance own the screen like the road planner does.
+        val transitOwnsScreen = transitUiState.status != app.roadstr.feature.transit.NativeTransitUiStatus.Hidden ||
+            transitAlternativeState.status != app.roadstr.feature.transit.NativeTransitUiStatus.Hidden ||
+            transitNavigationState.active
         var transitReplanRevision by remember { mutableLongStateOf(-1L) }
         var transitUpdateJob by remember { mutableStateOf<Job?>(null) }
         LaunchedEffect(transitAlternativeSession, palette.accentArgb, settingsState.values.imperialUnits) {
@@ -729,20 +737,6 @@ fun NativeRoadstrShell(
         var nwcDialogVisible by remember { mutableStateOf(false) }
         var nwcInput by remember { mutableStateOf("") }
         var nwcError by remember { mutableStateOf(false) }
-        val sensitiveDialogVisible = bunkerDialogVisible || nwcDialogVisible
-        DisposableEffect(sensitiveDialogVisible, context) {
-            val activity = context as? Activity
-            val secureFlag = WindowManager.LayoutParams.FLAG_SECURE
-            val alreadySecure = activity?.window?.attributes?.flags?.and(secureFlag) != 0
-            if (sensitiveDialogVisible && alreadySecure == false) {
-                activity.window.addFlags(secureFlag)
-            }
-            onDispose {
-                if (sensitiveDialogVisible && alreadySecure == false) {
-                    activity?.window?.clearFlags(secureFlag)
-                }
-            }
-        }
         val journeyLanguage = settingsState.values.languageCode
             ?: configuration.locales[0].language
         // The places the latest natural-language search found, pinned on the map, and the
@@ -1142,6 +1136,20 @@ fun NativeRoadstrShell(
             },
             currentPoint = { latestFix?.point },
         )
+        // Every dialog that shows or takes a secret keeps it out of screenshots and the
+        // recents thumbnail: bunker URI, NWC string, routing API key, and the nostr host's
+        // secret prompts (sync passphrase, favourites export/import password, retries).
+        val sensitiveDialogVisible = bunkerDialogVisible || nwcDialogVisible ||
+            routingKeyPrompt?.secret == true || nostrHost?.prompt?.secret == true
+        DisposableEffect(sensitiveDialogVisible, hostActivity) {
+            val window = hostActivity?.window
+            val secureFlag = WindowManager.LayoutParams.FLAG_SECURE
+            val alreadySecure = window == null || (window.attributes.flags and secureFlag) != 0
+            if (sensitiveDialogVisible && !alreadySecure) window?.addFlags(secureFlag)
+            onDispose {
+                if (sensitiveDialogVisible && !alreadySecure) window?.clearFlags(secureFlag)
+            }
+        }
         val meshHost = rememberNativeShellMeshHost(
             mesh = mesh,
             settingsSession = settingsSession,
@@ -1172,7 +1180,9 @@ fun NativeRoadstrShell(
             ) = app.roadstr.feature.profile.NativeProfileInput(
                 pubkeyHex = ownerPubkey,
                 ownProfile = true,
-                profilePublic = snapshot.profilePublic,
+                // Read now, not from the snapshot taken before the relay queries: a switch
+                // flipped while reports load would otherwise jump back when they arrive.
+                profilePublic = profileSession.state.value.profilePublic,
                 flavor = flavor,
                 displayName = snapshot.displayName,
                 pictureUrl = snapshot.pictureUrl,
@@ -1331,7 +1341,7 @@ fun NativeRoadstrShell(
             ((activeNavigationState.active || transitNavigationState.active) && settingsState.values.keepScreenOn)
         val brightnessFloor = settingsState.values.minimumBrightness
         DisposableEffect(wantsScreenOn, brightnessFloor) {
-            val window = (context as? Activity)?.window
+            val window = hostActivity?.window
             if (window != null) {
                 if (wantsScreenOn) {
                     window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1501,7 +1511,10 @@ fun NativeRoadstrShell(
                 if (speedLimitJob?.isActive != true && journeyGateway != null) {
                     val point = SearchResponsePoint(fix.point.latitude, fix.point.longitude)
                     speedLimitJob = journeyScope.launch {
+                        // Out-of-range values (0, a 3 km/h living street) would trip the
+                        // session's require() inside this coroutine and crash the app.
                         val limit = runCatching { journeyGateway.speedLimit(point) }.getOrNull()
+                            ?.takeIf { it in 5..300 }
                         activeNavigationSession.updateExternalSpeedLimit(
                             activeNavigationSession.state.value.revision,
                             limit,
@@ -1781,12 +1794,16 @@ fun NativeRoadstrShell(
                 voiceRuntimeState?.downloadFraction ?: 0.0,
             )
         }
-        LaunchedEffect(identityState) {
-            if (onboardingState.status == app.roadstr.feature.onboarding.NativeStartupGateStatus.Onboarding &&
-                onboardingState.revision >= 0L
+        // Read the session itself, not the collected delegate: in the first frame after begin()
+        // the delegate still holds the hidden snapshot (revision -1), the effect would skip, and
+        // an already connected Amber or bunker account would show as disconnected.
+        LaunchedEffect(identityState, onboardingState.revision) {
+            val onboarding = onboardingSession.state.value
+            if (onboarding.status == app.roadstr.feature.onboarding.NativeStartupGateStatus.Onboarding &&
+                onboarding.revision >= 0L
             ) {
                 onboardingSession.updateIdentity(
-                    revision = onboardingState.revision,
+                    revision = onboarding.revision,
                     status = if (identityState.loggedIn) {
                         app.roadstr.feature.onboarding.NativeOnboardingIdentityStatus.Connected
                     } else {
@@ -1806,6 +1823,8 @@ fun NativeRoadstrShell(
             placeState.status,
             activeNavigationState.active,
             nostrHost?.activityUnread,
+            favorites,
+            transitOwnsScreen,
         ) {
             homeSession.replace(
                 revision = homeSession.state.value.revision + 1L,
@@ -1819,7 +1838,9 @@ fun NativeRoadstrShell(
                     calculating = routePlanningState.status == NativeRoutePlanningStatus.Loading,
                     hasRoute = routePlanningState.status == NativeRoutePlanningStatus.Alternatives ||
                         routePlanningState.status == NativeRoutePlanningStatus.Preview,
+                    transitVisible = transitOwnsScreen,
                     unreadActivityCount = nostrHost?.activityUnread ?: 0,
+                    favorites = favorites.mapIndexed { index, place -> NativeHomeFavorite("$index:${place.label}", place.label) },
                 ),
             )
         }
@@ -2189,11 +2210,24 @@ fun NativeRoadstrShell(
                             }
                         },
                         onFavorite = { revision, id ->
-                            homeSession.selectFavorite(revision, id)
+                            val chosen = homeSession.selectFavorite(revision, id)
+                            val place = chosen?.let { favorite ->
+                                favorites.getOrNull(favorite.id.substringBefore(':').toIntOrNull() ?: -1)
+                                    ?.takeIf { it.label == favorite.label }
+                            }
+                            if (place != null) {
+                                val point = SearchResponsePoint(place.point.latitude, place.point.longitude)
+                                if (activeNavigationState.active) {
+                                    journeyCoordinator?.selectDestination(place.label, point, gpsSearchPoint, myLocationLabel)
+                                } else {
+                                    showSearchPlace(place.label, place.address, point)
+                                }
+                            }
                         },
                     )
                 }
                 if (!activeNavigationState.active &&
+                    !transitOwnsScreen &&
                     searchState.status == NativeSearchUiStatus.Hidden &&
                     placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden &&
                     routePlanningState.status == NativeRoutePlanningStatus.Hidden
@@ -2260,6 +2294,7 @@ fun NativeRoadstrShell(
                 }
                 if (
                     !activeNavigationState.active &&
+                    !transitOwnsScreen &&
                     !homeState.expanded &&
                     searchState.status == NativeSearchUiStatus.Hidden &&
                     placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden &&
@@ -4019,4 +4054,11 @@ fun NativeRoadstrShell(
         }
     }
     }
+}
+
+/** The Activity behind [this], unwrapping ContextWrappers such as a themed or localized context. */
+private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

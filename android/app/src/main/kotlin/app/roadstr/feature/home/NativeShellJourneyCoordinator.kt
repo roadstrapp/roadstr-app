@@ -500,10 +500,10 @@ class NativeShellJourneyCoordinator(
             routeJob = scope.launch {
                 try {
                     val savedStops = resolvedRouteStops.takeIf { pointsMatchSnapshot(it, snapshot) }
-                    val origin = savedStops?.firstOrNull()?.point?.toSearchPoint()
+                    val origin = savedStops?.firstOrNull()?.reusablePoint(myLocationLabel)
                         ?: resolvePoint(snapshot.originQuery, gpsPoint, myLocationLabel, gpsPoint)
                         ?: return@launch failTransitRoute(revision, destinationLabel)
-                    val destination = savedStops?.lastOrNull()?.point?.toSearchPoint()
+                    val destination = savedStops?.lastOrNull()?.reusablePoint(myLocationLabel)
                         ?: selectedDestination
                             ?.takeIf { it.label == destinationLabel }
                             ?.point
@@ -541,12 +541,12 @@ class NativeShellJourneyCoordinator(
         routeJob = scope.launch {
             try {
                 val savedStops = resolvedRouteStops.takeIf { pointsMatchSnapshot(it, snapshot) }
-                val origin = savedStops?.firstOrNull()?.point?.toSearchPoint()
+                val origin = savedStops?.firstOrNull()?.reusablePoint(myLocationLabel)
                     ?: resolvePoint(snapshot.originQuery, gpsPoint, myLocationLabel, gpsPoint)
                     ?: return@launch failRoute(revision)
                 val stops = ArrayList<SearchResponsePoint>(snapshot.stops.size)
                 for ((index, stop) in snapshot.stops.withIndex()) {
-                    val point = savedStops?.getOrNull(index + 1)?.point?.toSearchPoint()
+                    val point = savedStops?.getOrNull(index + 1)?.reusablePoint(myLocationLabel)
                         ?: selectedDestination
                         ?.takeIf { it.label == stop.query }
                         ?.point
@@ -1069,6 +1069,14 @@ class NativeShellJourneyCoordinator(
             onPartial = {},
         ).firstOrNull()?.position
     }
+
+    /**
+     * A stored stop point that may be reused for a recalculation. "My location" is never
+     * reused: it was the GPS fix of an earlier calculation (or of when the route was saved),
+     * so a recalculation from it would start from where the user used to be.
+     */
+    private fun NativeSavedRouteStop.reusablePoint(myLocationLabel: String): SearchResponsePoint? =
+        if (label.trim() == myLocationLabel.trim()) null else point.toSearchPoint()
 
     private fun pointsMatchSnapshot(
         points: List<NativeSavedRouteStop>,
