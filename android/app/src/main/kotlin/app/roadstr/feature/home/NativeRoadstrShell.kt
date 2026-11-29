@@ -1544,7 +1544,7 @@ fun NativeRoadstrShell(
                 speedMetersPerSecond = if (headingTracker.isMoving) fix.speedMetersPerSecond else 0.0,
                 receivedAtMillis = fix.receivedAtElapsedRealtimeMillis,
             )
-            cursorSession.submitPosition(fix.sequence, fix.point)
+            cursorSession.submitPosition(fix.sequence, fix.point, heading)
         }
         LaunchedEffect(activeNavigationState.active) {
             if (!activeNavigationState.active) {
