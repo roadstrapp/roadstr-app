@@ -78,7 +78,7 @@ class NativeUserReportsService(
                 // Asked for `authors`, but a relay may ignore its own filters.
                 if (event["pubkey"] == pubkey && NativeNostrWire.verify(event)) {
                     when (NativeNostrWire.integral(event["kind"])) {
-                        1315L -> NativeRoadEventCodec.parse(event, now)?.let { reports.putIfAbsent(it.id, it) }
+                        1315L -> NativeRoadEventCodec.parseHistorical(event, now)?.let { reports.putIfAbsent(it.id, it) }
                         1317L -> updates += event
                     }
                 }

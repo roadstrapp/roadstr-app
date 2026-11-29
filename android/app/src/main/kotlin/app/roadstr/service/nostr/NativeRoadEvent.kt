@@ -56,7 +56,18 @@ object NativeRoadEventCodec {
      * no timestamps far in the future (they would outlive their TTL), and no
      * report relays have already stopped serving.
      */
-    fun parse(json: Map<String, Any?>, nowSeconds: Long): NativeRoadEvent? = runCatching {
+    fun parse(json: Map<String, Any?>, nowSeconds: Long): NativeRoadEvent? =
+        parseInternal(json, nowSeconds, requireLive = true)
+
+    /** Reader for the user's own historical reports (may already be past their live TTL). */
+    fun parseHistorical(json: Map<String, Any?>, nowSeconds: Long): NativeRoadEvent? =
+        parseInternal(json, nowSeconds, requireLive = false)
+
+    private fun parseInternal(
+        json: Map<String, Any?>,
+        nowSeconds: Long,
+        requireLive: Boolean,
+    ): NativeRoadEvent? = runCatching {
         if (NativeNostrWire.integral(json["kind"]) != 1315L) return null
         val id = json["id"] as? String ?: return null
         val pubkey = json["pubkey"] as? String ?: return null
@@ -114,11 +125,13 @@ object NativeRoadEventCodec {
             speedLimit = speedLimit,
         )
         if (event.createdAt > nowSeconds + MAX_FUTURE_SKEW_SECONDS) return null
-        // Past its own lifetime a report can still be alive: later "still there" votes extend it
-        // (nips/road-events.md), as long as relays serve it. Only what `expiration` (or, without
-        // one, the lifetime) has already ended is dropped here; votes decide the rest.
-        val servedUntil = expiresAt ?: (event.createdAt + event.category.ttlSeconds)
-        if (nowSeconds >= servedUntil) return null
+        if (requireLive) {
+            // Past its own lifetime a report can still be alive: later "still there" votes extend it
+            // (nips/road-events.md), as long as relays serve it. Only what `expiration` (or, without
+            // one, the lifetime) has already ended is dropped here; votes decide the rest.
+            val servedUntil = expiresAt ?: (event.createdAt + event.category.ttlSeconds)
+            if (nowSeconds >= servedUntil) return null
+        }
         event
     }.getOrNull()
 }

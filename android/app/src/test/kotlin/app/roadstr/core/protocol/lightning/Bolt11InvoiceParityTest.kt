@@ -3,6 +3,7 @@ package app.roadstr.core.protocol.lightning
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,6 +79,21 @@ class Bolt11InvoiceParityTest {
                 invoice("lnbc10p", createdAt, preimage, description),
             )?.amountMillisatoshi,
         )
+    }
+
+    @Test
+    fun `p or h fields with length other than 52 five-bit words are skipped per BOLT-11`() {
+        val badLengthP = tag(1, listOf(1, 2, 3))
+        val badLengthH = tag(23, listOf(1, 2, 3))
+        val parsed = Bolt11Invoice.parseOrNull(
+            invoice(
+                createdAt = createdAt,
+                preimage = preimage,
+                description = description,
+                extraTags = badLengthP + badLengthH,
+            ),
+        )
+        assertNotNull(parsed)
     }
 
     private fun invoice(

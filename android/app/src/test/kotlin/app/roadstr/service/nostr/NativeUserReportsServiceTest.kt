@@ -107,4 +107,14 @@ class NativeUserReportsServiceTest {
         assertEquals("please", requests.single().comment)
         assertEquals(TestKeys.PUBLIC_B, requests.single().requesterPubkey)
     }
+
+    @Test
+    fun `expired reports within the 365-day history remain visible in userEvents`() = runBlocking {
+        // Speed camera TTL is 30 days; a 40-day-old report is expired on the live map but part of 365-day history.
+        val old = report(createdAt = now - 40 * 86_400L)
+        publish(old)
+
+        val events = service.userEvents(TestKeys.PUBLIC_A)
+        assertEquals(listOf(old["id"]), events.map { it.id })
+    }
 }

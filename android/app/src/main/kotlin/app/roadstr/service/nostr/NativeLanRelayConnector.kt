@@ -61,6 +61,7 @@ class NativeLanRelayConnector(
 
     private inner class Connection(private val events: NativeRelayEvents) : NativeRelaySocket {
         private val ended = AtomicBoolean(false)
+        private val stateLock = Any()
         private val writeLock = Any()
 
         @Volatile private var socket: Socket? = null
@@ -76,12 +77,18 @@ class NativeLanRelayConnector(
                     throw IOException("not a local address")
                 }
                 val connected = Socket()
-                socket = connected
+                synchronized(stateLock) {
+                    if (ended.get()) return
+                    socket = connected
+                }
                 connected.tcpNoDelay = true
                 connected.connect(InetSocketAddress(addresses.first(), port), connectTimeoutMillis)
                 val input = BufferedInputStream(connected.getInputStream())
                 handshake(connected, input, host, port, path)
-                open = true
+                synchronized(stateLock) {
+                    if (ended.get()) return
+                    open = true
+                }
                 events.onOpen()
                 readFrames(input)
             } catch (_: Exception) {
@@ -93,7 +100,7 @@ class NativeLanRelayConnector(
 
         private fun handshake(socket: Socket, input: BufferedInputStream, host: String, port: Int, path: String) {
             val key = ByteArray(16).also(random::nextBytes).let { Base64.getEncoder().encodeToString(it) }
-            val hostHeader = if (host.contains(':')) "[$host]:$port" else "$host:$port"
+            val hostHeader = if (host.contains(':') && !host.startsWith('[')) "[$host]:$port" else "$host:$port"
             val request = "GET $path HTTP/1.1\r\n" +
                 "Host: $hostHeader\r\n" +
                 "Upgrade: websocket\r\n" +
@@ -244,13 +251,19 @@ class NativeLanRelayConnector(
         }
 
         override fun close() {
-            open = false
-            runCatching { socket?.close() }
-            finish()
+            synchronized(stateLock) {
+                open = false
+                runCatching { socket?.close() }
+                finish()
+            }
         }
 
         private fun finish() {
-            if (ended.compareAndSet(false, true)) {
+            val firstEnd = synchronized(stateLock) {
+                open = false
+                ended.compareAndSet(false, true)
+            }
+            if (firstEnd) {
                 runCatching { socket?.close() }
                 events.onEnded()
             }

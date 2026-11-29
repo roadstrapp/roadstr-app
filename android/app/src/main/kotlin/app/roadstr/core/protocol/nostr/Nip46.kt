@@ -32,8 +32,8 @@ class NostrBunkerUri(
             var secret: String? = null
             for (pair in (uri.rawQuery ?: "").split('&')) {
                 if (pair.isEmpty()) continue
-                val name = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
-                val value = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+                val name = percentDecode(pair.substringBefore('='))
+                val value = percentDecode(pair.substringAfter('=', ""))
                 when (name) {
                     "relay" -> if (isRelay(value) && relays.size < MAX_RELAYS) relays += value
                     "secret" -> if (value.isNotEmpty() && value.length <= 256) secret = value
@@ -46,6 +46,9 @@ class NostrBunkerUri(
         /** Clear-text relays are refused here as everywhere else: a request carries a signing session. */
         fun isRelay(value: String): Boolean = value.startsWith("wss://") && value.length <= 256 &&
             value.none { it.isWhitespace() }
+
+        private fun percentDecode(raw: String): String =
+            URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
     }
 }
 

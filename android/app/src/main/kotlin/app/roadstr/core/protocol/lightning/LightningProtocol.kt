@@ -6,37 +6,42 @@ import app.roadstr.core.protocol.nostr.asciiHexDigit
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 /** Parsed NIP-47 connection material. Its string form never exposes the secret. */
 class NwcConnection private constructor(
     val walletPubkey: String,
     val secret: String,
-    val relayUri: URI,
+    val relayUris: List<URI>,
 ) {
+    val relayUri: URI get() = relayUris.first()
+
     override fun toString(): String = "NwcConnection(<redacted>)"
 
     companion object {
         fun parseOrNull(raw: String, fallbackRelay: String): NwcConnection? {
             return try {
                 val uri = URI(raw.trim())
-                if (uri.scheme?.lowercase() != "nostr+walletconnect") return null
+                if (uri.scheme?.lowercase(Locale.ROOT) != "nostr+walletconnect") return null
                 if (uri.rawUserInfo != null || uri.rawPath.orEmpty().isNotEmpty()) return null
                 val query = parseQuery(uri.rawQuery)
                 val secrets = query["secret"].orEmpty()
                 val relays = query["relay"].orEmpty()
-                if (secrets.size != 1 || relays.size > 1) return null
-                val walletPubkey = uri.host ?: return null
-                val secret = secrets.single()
-                val relay = URI(relays.singleOrNull() ?: fallbackRelay)
+                if (secrets.size != 1) return null
+                val walletPubkey = uri.host?.lowercase(Locale.ROOT) ?: return null
+                val secret = secrets.single().lowercase(Locale.ROOT)
+                val relayList = (if (relays.isEmpty()) listOf(fallbackRelay) else relays)
+                    .map { URI(it) }
+                    .distinctBy { it.toString() }
                 if (
                     !walletPubkey.isHex32() ||
                     !secret.isHex32() ||
-                    relay.scheme?.lowercase() != "wss" ||
-                    relay.host.isNullOrEmpty()
+                    relayList.isEmpty() ||
+                    relayList.any { relay -> relay.scheme?.lowercase(Locale.ROOT) != "wss" || relay.host.isNullOrEmpty() }
                 ) {
                     return null
                 }
-                NwcConnection(walletPubkey, secret, relay)
+                NwcConnection(walletPubkey, secret, relayList)
             } catch (_: Exception) {
                 null
             }
@@ -393,10 +398,10 @@ object Nip57Protocol {
                 }
             }
             if (
-                amounts.size != 1 ||
+                amounts.size > 1 ||
                 requestRecipients.size != 1 ||
                 requestEvents.size > 1 ||
-                amounts.single().toLongOrNull() != invoice.amountMillisatoshi ||
+                (amounts.size == 1 && amounts.single().toLongOrNull() != invoice.amountMillisatoshi) ||
                 envelope.recipient != requestRecipients.single() ||
                 (recipientPubkey != null && requestRecipients.single() != recipientPubkey) ||
                 (eventId != null && (requestEvents.size != 1 || requestEvents.single() != eventId)) ||

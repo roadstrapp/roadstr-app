@@ -192,4 +192,63 @@ class NativeLanRelayConnectorTest {
         selector.connect("ws://192.168.1.2:4848", Recorder())
         assertEquals(listOf("secure:wss://relay.damus.io", "local:ws://192.168.1.2:4848"), seen)
     }
+
+    @Test
+    fun `closing during resolve prevents onOpen after onEnded`() {
+        serve { _, _ -> Thread.sleep(300) }
+        val resolveStarted = CountDownLatch(1)
+        val allowResolve = CountDownLatch(1)
+        val events = Recorder()
+        val socket = NativeLanRelayConnector(
+            resolve = {
+                resolveStarted.countDown()
+                allowResolve.await(2, TimeUnit.SECONDS)
+                listOf(InetAddress.getLoopbackAddress())
+            },
+        ).connect(url, events)
+
+        assertTrue(resolveStarted.await(2, TimeUnit.SECONDS))
+        socket.close()
+        allowResolve.countDown()
+
+        assertTrue(events.ended.await(2, TimeUnit.SECONDS))
+        assertFalse(events.opened.await(150, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun `ipv6 literal url sends single-bracketed Host header`() {
+        val ipv6Server = ServerSocket(0, 1, InetAddress.getByName("::1"))
+        val headers = LinkedBlockingQueue<String>()
+        Thread {
+            runCatching {
+                ipv6Server.accept().use { client ->
+                    val input = client.getInputStream()
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+                    headers.add(head.toString())
+                    val key = Regex("Sec-WebSocket-Key: (.+)\r\n").find(head)!!.groupValues[1].trim()
+                    val accept = Base64.getEncoder().encodeToString(
+                        MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()),
+                    )
+                    val out = client.getOutputStream()
+                    out.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n".toByteArray())
+                    out.flush()
+                    Thread.sleep(200)
+                }
+            }
+        }.apply { isDaemon = true }.start()
+
+        try {
+            val events = Recorder()
+            val port = ipv6Server.localPort
+            val socket = NativeLanRelayConnector().connect("ws://[::1]:$port", events)
+            assertTrue(events.opened.await(5, TimeUnit.SECONDS))
+            val head = headers.poll(5, TimeUnit.SECONDS)!!
+            assertTrue(head, head.contains("Host: [::1]:$port\r\n"))
+            assertFalse(head, head.contains("[[::1]]"))
+            socket.close()
+        } finally {
+            ipv6Server.close()
+        }
+    }
 }

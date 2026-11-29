@@ -84,4 +84,24 @@ class NativeActivityServiceTest {
     fun `a malformed key never throws`() = runBlocking {
         assertTrue(service.poll("not-a-key").isEmpty())
     }
+
+    @Test
+    fun `future votes are dropped and within-skew votes clamp the cursor to now`() = runBlocking {
+        val mine = myReport()
+        publish(mine)
+        service.poll(TestKeys.PUBLIC_A)
+        val initialCursor = store.readCursor("activity_confirmation_cursor_${TestKeys.PUBLIC_A}")!!.toLong()
+
+        now += 100
+        // Far in the future: must be discarded and must not move the cursor to year 2100.
+        publish(vote(mine["id"] as String, true, TestKeys.PRIVATE_B, now + 10_000))
+        assertTrue(service.poll(TestKeys.PUBLIC_A).isEmpty())
+        assertEquals(initialCursor, store.readCursor("activity_confirmation_cursor_${TestKeys.PUBLIC_A}")!!.toLong())
+
+        // Within skew (now + 60): delivered, and cursor is clamped to now rather than now + 60.
+        publish(vote(mine["id"] as String, false, TestKeys.PRIVATE_B, now + 60))
+        val notifications = service.poll(TestKeys.PUBLIC_A)
+        assertEquals(1, notifications.size)
+        assertEquals(now, store.readCursor("activity_confirmation_cursor_${TestKeys.PUBLIC_A}")!!.toLong())
+    }
 }

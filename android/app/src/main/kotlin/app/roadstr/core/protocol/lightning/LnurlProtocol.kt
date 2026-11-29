@@ -31,10 +31,16 @@ object LnurlProtocol {
 
     fun resolveMetadataUrl(input: String): String? {
         return try {
-            if (input.lowercase().startsWith("lnurl1")) {
-                decodeLnurl(input)
+            val trimmed = input.trim()
+            val cleaned = if (trimmed.startsWith("lightning:", ignoreCase = true)) {
+                trimmed.substring("lightning:".length).trim()
             } else {
-                val address = input.trim()
+                trimmed
+            }
+            if (cleaned.lowercase().startsWith("lnurl1")) {
+                decodeLnurl(cleaned)
+            } else {
+                val address = cleaned
                 if (address.length > MAX_ADDRESS_LENGTH) return null
                 val parts = address.split('@')
                 if (parts.size != 2) return null
@@ -103,10 +109,13 @@ object LnurlProtocol {
             val uri = URI(callback)
             val query = parseQuery(uri.rawQuery)
             query["amount"] = amountMillisatoshi.toString()
-            if (zapRequest != null && payInfo.allowsNostr) {
-                query["nostr"] = NostrJson.encode(zapRequest)
+            val nostrJson = if (zapRequest != null && payInfo.allowsNostr) {
+                NostrJson.encode(zapRequest).also { query["nostr"] = it }
+            } else {
+                query.remove("nostr")
+                null
             }
-            val description = query["nostr"] ?: payInfo.metadata
+            val description = nostrJson ?: payInfo.metadata
             LnurlInvoiceRequest(
                 url = replaceQuery(uri, query),
                 description = description,

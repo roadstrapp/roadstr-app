@@ -71,17 +71,23 @@ class Bolt11Invoice private constructor(
                     cursor += length
                     when (type) {
                         1 -> {
-                            if (paymentHash != null) return null
-                            val bytes = convertBits(field, 5, 8, pad = false) ?: return null
-                            if (bytes.size != HASH_BYTES) return null
-                            paymentHash = ByteArray(bytes.size) { bytes[it].toByte() }
+                            // BOLT-11: skip p fields whose data length is not 52 five-bit words.
+                            if (field.size == 52) {
+                                if (paymentHash != null) return null
+                                val bytes = convertBits(field, 5, 8, pad = false) ?: return null
+                                if (bytes.size != HASH_BYTES) return null
+                                paymentHash = ByteArray(bytes.size) { bytes[it].toByte() }
+                            }
                         }
 
                         23 -> {
-                            if (descriptionHash != null) return null
-                            val bytes = convertBits(field, 5, 8, pad = false) ?: return null
-                            if (bytes.size != HASH_BYTES) return null
-                            descriptionHash = ByteArray(bytes.size) { bytes[it].toByte() }
+                            // BOLT-11: skip h fields whose data length is not 52 five-bit words.
+                            if (field.size == 52) {
+                                if (descriptionHash != null) return null
+                                val bytes = convertBits(field, 5, 8, pad = false) ?: return null
+                                if (bytes.size != HASH_BYTES) return null
+                                descriptionHash = ByteArray(bytes.size) { bytes[it].toByte() }
+                            }
                         }
 
                         6 -> {

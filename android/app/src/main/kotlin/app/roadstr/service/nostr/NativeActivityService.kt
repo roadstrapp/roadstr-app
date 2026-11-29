@@ -69,7 +69,8 @@ class NativeActivityService(
     }
 
     private suspend fun votes(pubkey: String, own: Map<String, NativeRoadEvent>): List<NativeActivityNotification> {
-        if (own.isEmpty()) return emptyList()
+        if (own.isEmpty() || relays.isEmpty()) return emptyList()
+        val now = nowSeconds()
         val key = NativeActivityCursorProtocol.storageKey(NativeActivityCursorKind.Confirmation, pubkey)
         val cursor = seed(key)
         val found = LinkedHashMap<String, NativeActivityNotification>()
@@ -91,7 +92,7 @@ class NativeActivityService(
                             maxEvents = PER_QUERY,
                             accept = { event ->
                                 if (NativeNostrWire.verify(event)) {
-                                    voteNotification(event, own)?.let { synchronized(found) { found.putIfAbsent(it.id, it) } }
+                                    voteNotification(event, own, now)?.let { synchronized(found) { found.putIfAbsent(it.id, it) } }
                                 }
                                 false
                             },
@@ -100,14 +101,17 @@ class NativeActivityService(
                 }
             }.awaitAll()
         }
-        advance(NativeActivityCursorKind.Confirmation, pubkey, cursor, found.values)
+        advance(NativeActivityCursorKind.Confirmation, pubkey, cursor, found.values, now)
         return found.values.toList()
     }
 
     private fun voteNotification(
         event: Map<String, Any?>,
         own: Map<String, NativeRoadEvent>,
+        now: Long,
     ): NativeActivityNotification? {
+        val createdAt = NativeNostrWire.integral(event["created_at"]) ?: return null
+        if (createdAt < 0L || createdAt > now + MAX_FUTURE_SKEW_SECONDS) return null
         val tags = NativeNostrWire.tags(event["tags"]) ?: return null
         val target = tags.firstOrNull { it.size >= 2 && it[0] == "e" }?.get(1) ?: return null
         val status = tags.firstOrNull { it.size >= 2 && it[0] == "status" }?.get(1) ?: return null
@@ -123,13 +127,15 @@ class NativeActivityService(
         return NativeActivityNotification(
             id = id,
             type = type,
-            createdAtSeconds = NativeNostrWire.integral(event["created_at"]) ?: return null,
+            createdAtSeconds = createdAt,
             category = report.category,
         )
     }
 
     private suspend fun zaps(pubkey: String): List<NativeActivityNotification> {
+        if (relays.isEmpty()) return emptyList()
         val signer = zapSigner ?: zaps.zapSigner(pubkey)?.also { zapSigner = it } ?: return emptyList()
+        val now = nowSeconds()
         val key = NativeActivityCursorProtocol.storageKey(NativeActivityCursorKind.Zap, pubkey)
         val cursor = seed(key)
         val found = LinkedHashMap<String, NativeActivityNotification>()
@@ -150,15 +156,18 @@ class NativeActivityService(
                         maxEvents = PER_QUERY,
                         accept = { event ->
                             val id = event["id"] as? String
-                            val msat = zaps.verifiedReceiptAmount(event, null, pubkey, signer)
-                            if (id != null && msat != null) {
-                                val notification = NativeActivityNotification(
-                                    id = id,
-                                    type = NativeActivityNotificationType.Zap,
-                                    createdAtSeconds = NativeNostrWire.integral(event["created_at"]) ?: 0L,
-                                    amountSat = msat / 1000,
-                                )
-                                synchronized(found) { found.putIfAbsent(id, notification) }
+                            val createdAt = NativeNostrWire.integral(event["created_at"])
+                            if (id != null && createdAt != null && createdAt in 0L..(now + MAX_FUTURE_SKEW_SECONDS)) {
+                                val msat = zaps.verifiedReceiptAmount(event, null, pubkey, signer)
+                                if (msat != null) {
+                                    val notification = NativeActivityNotification(
+                                        id = id,
+                                        type = NativeActivityNotificationType.Zap,
+                                        createdAtSeconds = createdAt,
+                                        amountSat = msat / 1000,
+                                    )
+                                    synchronized(found) { found.putIfAbsent(id, notification) }
+                                }
                             }
                             false
                         },
@@ -166,7 +175,7 @@ class NativeActivityService(
                 }
             }.awaitAll()
         }
-        advance(NativeActivityCursorKind.Zap, pubkey, cursor, found.values)
+        advance(NativeActivityCursorKind.Zap, pubkey, cursor, found.values, now)
         return found.values.toList()
     }
 
@@ -182,9 +191,11 @@ class NativeActivityService(
         pubkey: String,
         current: Long,
         found: Collection<NativeActivityNotification>,
+        now: Long,
     ) {
         val newest = found.maxOfOrNull(NativeActivityNotification::createdAtSeconds) ?: return
-        NativeActivityCursorProtocol.advance(kind, pubkey, current, newest)
+        val clamped = minOf(newest, now)
+        NativeActivityCursorProtocol.advance(kind, pubkey, current, clamped)
             ?.let { store.writeCursor(it.storageKey, it.value.toString()) }
     }
 
@@ -193,5 +204,6 @@ class NativeActivityService(
         const val REPORT_CACHE_SECONDS = 600L
         const val ID_BATCH = 100
         const val PER_QUERY = 100
+        const val MAX_FUTURE_SKEW_SECONDS = 300L
     }
 }

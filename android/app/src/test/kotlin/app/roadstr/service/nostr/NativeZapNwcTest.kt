@@ -138,4 +138,22 @@ class NativeZapNwcTest {
         assertEquals(0, wallet.requestEvents)
         assertTrue(true)
     }
+
+    @Test
+    fun `newest kind-0 without lightning address supersedes older profile with lud16`() = runBlocking {
+        val network = FakeRelayNetwork()
+        val olderWithAddress = TestKeys.sign(
+            NostrEventDraft(TestKeys.PUBLIC_A, now - 100, 0, emptyList(), """{"lud16":"old@example.com"}"""),
+            TestKeys.PRIVATE_A,
+        )
+        val newerWithoutAddress = TestKeys.sign(
+            NostrEventDraft(TestKeys.PUBLIC_A, now - 10, 0, emptyList(), """{"name":"Alice"}"""),
+            TestKeys.PRIVATE_A,
+        )
+        network.stored["wss://a.example"] = mutableListOf(olderWithAddress)
+        network.stored["wss://b.example"] = mutableListOf(newerWithoutAddress)
+        val zapService = NativeZapService(network, relays = listOf("wss://a.example", "wss://b.example"), nowSeconds = { now })
+
+        assertNull(zapService.lightningAddress(TestKeys.PUBLIC_A))
+    }
 }

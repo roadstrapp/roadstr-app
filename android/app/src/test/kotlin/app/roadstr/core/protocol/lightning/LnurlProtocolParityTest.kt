@@ -25,11 +25,40 @@ class LnurlProtocolParityTest {
         for (fields in rows) {
             val operation = fields[0]
             val caseName = fields[1]
+            if ("$operation/$caseName" in knownDivergences) continue
             val payload = decodeObject(fields[2])
             val expectedJson = decodeText(fields[3])
             val actual = evaluate(operation, payload)
             assertEquals("$operation/$caseName", expectedJson, NostrJson.encode(actual))
         }
+    }
+
+    private val knownDivergences = setOf(
+        // Whitespace is trimmed before checking the lnurl1 prefix so pasted LNURLs work.
+        "source/lnurl-surrounding-space",
+    )
+
+    @Test
+    fun `resolveMetadataUrl trims and strips lightning prefix before lnurl1`() {
+        val url = LnurlProtocol.resolveMetadataUrl(
+            "  lightning:LNURL1DP68GURN8GHJ7URP0YHX27RPD4CXCEF0D3H82UNV8A6XZEEAWPSHJ5N9W96K2UM5ZLPXGP  ",
+        )
+        assertEquals("https://pay.example/lnurl?tag=payRequest", url)
+    }
+
+    @Test
+    fun `buildInvoiceRequest does not inherit nostr query parameter from callback`() {
+        val info = LnurlPayInfo(
+            callback = "https://pay.example/cb?nostr=attacker",
+            minSendable = 1000,
+            maxSendable = 5000,
+            metadata = "[[\"text/plain\",\"Roadstr tip\"]]",
+            nostrPubkey = null,
+            allowsNostr = false,
+        )
+        val req = LnurlProtocol.buildInvoiceRequest(info, 1000, null)!!
+        assertEquals("[[\"text/plain\",\"Roadstr tip\"]]", req.description)
+        assertEquals("https://pay.example/cb?amount=1000", req.url)
     }
 
     private fun evaluate(

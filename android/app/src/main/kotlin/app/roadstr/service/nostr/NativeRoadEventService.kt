@@ -90,6 +90,7 @@ class NativeRoadEventService(
     val ledger: RoadEventLedger = RoadEventLedger(),
 ) {
     private val lock = Any()
+    private val queueLock = Any()
     private val cache = LinkedHashMap<String, NativeRoadEvent>()
     private val pendingUpdates = LinkedHashMap<String, Map<String, Any?>>()
     private val latestUpdateAt = LinkedHashMap<String, Long>()
@@ -118,6 +119,7 @@ class NativeRoadEventService(
     private var confTask: NativeScheduledTask? = null
     private var cleanupTask: NativeScheduledTask? = null
     private var handshakeTask: NativeScheduledTask? = null
+    private var eventsEoseReceived = false
     private var flushing = false
 
     init {
@@ -132,11 +134,16 @@ class NativeRoadEventService(
     /** Opens the area connection. Safe to call again: it reconnects. */
     fun connect() {
         synchronized(lock) {
-            if (disposed) return
+            if (disposed || relays.isEmpty()) return
             val attempt = ++generation
             socket?.close()
             socket = null
             connected = false
+            eventsEoseReceived = false
+            reconnectTask?.cancel()
+            reconnectTask = null
+            confTask?.cancel()
+            confTask = null
             cleanupTask?.cancel()
             cleanupTask = scheduler.schedule(CLEANUP_INTERVAL_MILLIS, ::cleanup)
             handshakeTask?.cancel()
@@ -189,6 +196,7 @@ class NativeRoadEventService(
             socket?.close()
             socket = null
             connected = false
+            eventsEoseReceived = false
             reconnectTask?.cancel()
             confTask?.cancel()
             cleanupTask?.cancel()
@@ -204,6 +212,7 @@ class NativeRoadEventService(
             socket?.close()
             socket = null
             connected = false
+            eventsEoseReceived = false
             reconnectTask?.cancel()
             confTask?.cancel()
             cleanupTask?.cancel()
@@ -216,6 +225,7 @@ class NativeRoadEventService(
         if (disposed || attempt != generation) return@synchronized
         handshakeTask?.cancel()
         connected = true
+        eventsEoseReceived = false
         reconnectAttempt = 0
         failuresThisSweep = 0
         // Subscriptions belong to the connection that carried them: a fresh
@@ -242,8 +252,9 @@ class NativeRoadEventService(
      * behind it, while a real outage must not be retried at a fixed rate.
      */
     private fun scheduleReconnect() {
-        if (disposed) return
+        if (disposed || relays.isEmpty()) return
         connected = false
+        eventsEoseReceived = false
         socket?.close()
         socket = null
         reconnectTask?.cancel()
@@ -290,8 +301,24 @@ class NativeRoadEventService(
     private fun sendEventsRequest(geohashes: List<String>) {
         if (eventsSubId.isNotEmpty()) send(NostrRelayWire.close(eventsSubId))
         eventsSubId = newSubscriptionId()
+        eventsEoseReceived = false
+        confTask?.cancel()
+        confTask = null
         ingress = null
         send(NostrRelayWire.areaRequest(eventsSubId, geohashes, nowSeconds()))
+    }
+
+    private fun scheduleConfirmationFetch() {
+        if (disposed || !connected || !eventsEoseReceived || pendingIds.isEmpty()) return
+        confTask?.cancel()
+        confTask = scheduler.schedule(CONFIRMATION_DELAY_MILLIS) {
+            synchronized(lock) {
+                if (disposed || !connected || pendingIds.isEmpty()) return@synchronized
+                val ids = (pendingIds + cache.keys + aliasOf.keys).distinct().take(MAX_PENDING_IDS)
+                sendConfirmationRequest(ids)
+                pendingIds.clear()
+            }
+        }
     }
 
     private fun sendConfirmationRequest(ids: List<String>) {
@@ -361,13 +388,8 @@ class NativeRoadEventService(
                     if (message.subscriptionId == eventsSubId && eventsSubId.isNotEmpty()) {
                         // The delay lets in-flight EVENTs arrive before the
                         // confirmation filter is built from the ids seen.
-                        confTask?.cancel()
-                        confTask = scheduler.schedule(CONFIRMATION_DELAY_MILLIS) {
-                            synchronized(lock) {
-                                sendConfirmationRequest(pendingIds.toList())
-                                pendingIds.clear()
-                            }
-                        }
+                        eventsEoseReceived = true
+                        scheduleConfirmationFetch()
                     }
                 }
 
@@ -393,17 +415,29 @@ class NativeRoadEventService(
         for (precision in 4..6) {
             if (RoadstrNostrEvents.geohash(event.latitude, event.longitude, precision) !in hashes) return
         }
-        cache[event.id] = event
+        val existing = cache[event.id]
+        val preserved = if (existing != null) {
+            event.copy(
+                speedLimit = if (latestUpdateAt.containsKey(event.id)) existing.speedLimit else event.speedLimit,
+                transports = existing.transports,
+            )
+        } else {
+            event
+        }
+        cache[event.id] = preserved
         // A relay may send the report again (rotation, area replay): its votes are already here.
         if (votesByEvent.containsKey(event.id)) refreshLifetime(event.id)
-        foldInteropReportsInto(event)
+        foldInteropReportsInto(preserved)
         pendingUpdates.remove(event.id)?.let { applyUpdate(it, event.id) }
         if (cache.size > MAX_CACHED_EVENTS) {
             cache.values.minByOrNull { it.createdAt }?.let { cache.remove(it.id) }
             pruneDerivedState()
         }
         // Past the cap the report is still shown; only its tally may go unfetched.
-        if (pendingIds.size < MAX_PENDING_IDS) pendingIds += event.id
+        if (existing == null && pendingIds.size < MAX_PENDING_IDS) {
+            pendingIds += event.id
+            scheduleConfirmationFetch()
+        }
         publishState()
         val observation = ledger.observe(event.id, RoadEventTransport.RELAY)
         interopListener?.onInteropEvent(json, RoadEventTransport.RELAY, observation.newOnThisTransport)
@@ -528,7 +562,10 @@ class NativeRoadEventService(
         aliasOf[report.eventId] = native.id
         trimAliases()
         // The twin has its own id: its confirmations are published against that id.
-        if (pendingIds.size < MAX_PENDING_IDS) pendingIds += report.eventId
+        if (pendingIds.size < MAX_PENDING_IDS) {
+            pendingIds += report.eventId
+            scheduleConfirmationFetch()
+        }
         if (via !in native.transports) cache[native.id] = native.copy(transports = native.transports + via)
         return true
     }
@@ -584,7 +621,10 @@ class NativeRoadEventService(
             cache.values.minByOrNull { it.createdAt }?.let { cache.remove(it.id) }
             pruneDerivedState()
         }
-        if (pendingIds.size < MAX_PENDING_IDS) pendingIds += event.id
+        if (pendingIds.size < MAX_PENDING_IDS) {
+            pendingIds += event.id
+            scheduleConfirmationFetch()
+        }
     }
 
     private fun acceptInteropVoteEvent(json: Map<String, Any?>, via: RoadEventTransport): Boolean {
@@ -605,6 +645,8 @@ class NativeRoadEventService(
      * compare. One voice per key: a later vote replaces the key's earlier one.
      */
     private fun applyVote(event: NativeRoadEvent, vote: ParsedVote): Boolean {
+        val now = nowSeconds()
+        if (vote.createdAt < event.createdAt || vote.createdAt > now + MAX_FUTURE_SKEW_SECONDS) return false
         val votes = votesByEvent.getOrPut(event.id) { LinkedHashMap() }
         if (votes.size >= MAX_VOTES_PER_EVENT && vote.pubkey !in votes) return false
         val incoming = InteropVote(vote.pubkey, vote.createdAt, vote.stillThere)
@@ -691,11 +733,13 @@ class NativeRoadEventService(
 
     private fun queue(signed: Map<String, Any?>, expiresAt: Long): Boolean {
         val storage = pendingStorage ?: return false
-        return runCatching {
-            val row = NostrJson.encode(linkedMapOf("event" to signed, "expiresAt" to expiresAt))
-            val rows = (storage.read() + row).takeLast(MAX_QUEUED_REPORTS)
-            storage.write(rows)
-        }.isSuccess
+        return synchronized(queueLock) {
+            runCatching {
+                val row = NostrJson.encode(linkedMapOf("event" to signed, "expiresAt" to expiresAt))
+                val rows = (storage.read() + row).takeLast(MAX_QUEUED_REPORTS)
+                storage.write(rows)
+            }.isSuccess
+        }
     }
 
     /** Retries queued reports in the background, one pass at a time. */
@@ -719,7 +763,9 @@ class NativeRoadEventService(
     }
 
     private suspend fun flushQueue(storage: NativePendingReportStorage) {
-        val snapshot = runCatching { storage.read() }.getOrDefault(emptyList())
+        val snapshot = synchronized(queueLock) {
+            runCatching { storage.read() }.getOrDefault(emptyList())
+        }
         if (snapshot.isEmpty()) return
         val now = nowSeconds()
         val remaining = ArrayList<String>()
@@ -733,9 +779,12 @@ class NativeRoadEventService(
             if (!publisher.publish(event)) remaining += row
         }
         // Reports queued while the relays were being awaited must survive.
-        val known = snapshot.toHashSet()
-        val current = runCatching { storage.read() }.getOrDefault(snapshot)
-        runCatching { storage.write(remaining + current.filter { it !in known }) }
+        synchronized(queueLock) {
+            val known = snapshot.toHashSet()
+            val current = runCatching { storage.read() }.getOrDefault(snapshot)
+            val merged = (remaining + current.filter { it !in known }).takeLast(MAX_QUEUED_REPORTS)
+            runCatching { storage.write(merged) }
+        }
     }
 
     private fun parseRow(row: String): Pair<Map<String, Any?>, Long>? = runCatching {

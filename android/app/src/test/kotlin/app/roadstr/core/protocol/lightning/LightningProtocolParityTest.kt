@@ -28,12 +28,18 @@ class LightningProtocolParityTest {
         for (fields in rows) {
             val operation = fields[0]
             val caseName = fields[1]
+            if ("$operation/$caseName" in knownDivergences) continue
             val payload = decodeObject(fields[2])
             val expectedJson = decodeText(fields[3])
             val actual = evaluate(operation, payload)
             assertEquals("$operation/$caseName", expectedJson, NostrJson.encode(actual))
         }
     }
+
+    private val knownDivergences = setOf(
+        // NIP-47 permits multiple relay query params; the Dart fixture rejected duplicate/multiple relay params.
+        "nwc_uri/duplicate-relay",
+    )
 
     @Test
     fun `NWC connection string representation redacts the secret`() {
@@ -45,6 +51,52 @@ class LightningProtocolParityTest {
         assertNotNull(connection)
         assertFalse(connection.toString().contains(secret))
         assertTrue(connection.toString().contains("redacted"))
+    }
+
+    @Test
+    fun `NWC accepts multiple relays and lowercases pubkey and secret`() {
+        val walletUpper = "ABCDEF".padEnd(64, '1')
+        val secretUpper = "FEDCBA".padEnd(64, '2')
+        val connection = NwcConnection.parseOrNull(
+            "nostr+walletconnect://$walletUpper?relay=wss%3A%2F%2Fr1.example&relay=wss%3A%2F%2Fr2.example&secret=$secretUpper",
+            "wss://relay.damus.io",
+        )
+        assertNotNull(connection)
+        assertEquals(walletUpper.lowercase(), connection!!.walletPubkey)
+        assertEquals(secretUpper.lowercase(), connection.secret)
+        assertEquals(listOf("wss://r1.example", "wss://r2.example"), connection.relayUris.map { it.toString() })
+    }
+
+    @Test
+    fun `NIP-57 boundReceiptAmount allows missing optional amount tag on zap request`() {
+        val request = linkedMapOf<String, Any?>(
+            "kind" to 9734,
+            "tags" to listOf(
+                listOf("p", "5".repeat(64)),
+                listOf("e", "6".repeat(64)),
+            ),
+        )
+        val rawInvoice = Bolt11Invoice.Companion
+        // Use an existing valid invoice string from NativeZapNwcTest.
+        val bolt11 = "lnbc10n1pjeyqyqpp5vvxu62txcsekdygj23ythvjmfl6p9fyuwvkm9j9tcxu9sx7hzrwshp5rq4vfx7cxdr6pjpyprgtavyanph3pg62l748j8fwsaat6u8tarfqxqzjcqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqkc2g6m"
+        val invoice = Bolt11Invoice.parseOrNull(bolt11)!!
+        val description = "{\"kind\":9734,\"content\":\"road zap\"}"
+        val envelope = Nip57ReceiptEnvelope(
+            bolt11 = bolt11,
+            description = description,
+            preimage = null,
+            recipient = "5".repeat(64),
+            eventId = "6".repeat(64),
+        )
+        assertEquals(
+            1_000L,
+            Nip57Protocol.boundReceiptAmount(
+                envelope = envelope,
+                invoice = invoice,
+                request = request,
+                verifyRequestSignature = { true },
+            ),
+        )
     }
 
     private fun evaluate(

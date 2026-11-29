@@ -83,22 +83,26 @@ object RoadstrNostrEvents {
         expiresAt: Long,
         content: String,
         speedLimit: Int? = null,
-    ): NostrEventDraft = NostrEventDraft(
-        pubkey = pubkey,
-        createdAt = createdAt,
-        kind = 1315,
-        tags = buildList {
-            add(listOf("lat", formatCoordinate(latitude)))
-            add(listOf("lon", formatCoordinate(longitude)))
-            add(listOf("g", geohash(latitude, longitude, 4)))
-            add(listOf("g", geohash(latitude, longitude, 5)))
-            add(listOf("g", geohash(latitude, longitude, 6)))
-            add(listOf("t", category))
-            add(listOf("expiration", expiresAt.toString()))
-            if (speedLimit != null) add(listOf("maxspeed", speedLimit.toString()))
-        },
-        content = content,
-    )
+    ): NostrEventDraft {
+        val (latText, qLat) = quantizeCoordinate(latitude)
+        val (lonText, qLon) = quantizeCoordinate(longitude)
+        return NostrEventDraft(
+            pubkey = pubkey,
+            createdAt = createdAt,
+            kind = 1315,
+            tags = buildList {
+                add(listOf("lat", latText))
+                add(listOf("lon", lonText))
+                add(listOf("g", geohash(qLat, qLon, 4)))
+                add(listOf("g", geohash(qLat, qLon, 5)))
+                add(listOf("g", geohash(qLat, qLon, 6)))
+                add(listOf("t", category))
+                add(listOf("expiration", expiresAt.toString()))
+                if (speedLimit != null) add(listOf("maxspeed", speedLimit.toString()))
+            },
+            content = content,
+        )
+    }
 
     fun vote(
         pubkey: String,
@@ -127,6 +131,8 @@ object RoadstrNostrEvents {
         requestId: String? = null,
     ): NostrEventDraft {
         requireSpeedLimit(speedLimit)
+        val (_, qLat) = quantizeCoordinate(latitude)
+        val (_, qLon) = quantizeCoordinate(longitude)
         return NostrEventDraft(
             pubkey = ownerPubkey,
             createdAt = createdAt,
@@ -134,9 +140,9 @@ object RoadstrNostrEvents {
             tags = buildList {
                 add(listOf("e", eventId))
                 add(listOf("p", ownerPubkey))
-                add(listOf("g", geohash(latitude, longitude, 4)))
-                add(listOf("g", geohash(latitude, longitude, 5)))
-                add(listOf("g", geohash(latitude, longitude, 6)))
+                add(listOf("g", geohash(qLat, qLon, 4)))
+                add(listOf("g", geohash(qLat, qLon, 5)))
+                add(listOf("g", geohash(qLat, qLon, 6)))
                 add(listOf("maxspeed", speedLimit.toString()))
                 if (requestId != null) add(listOf("request", requestId))
             },
@@ -154,6 +160,8 @@ object RoadstrNostrEvents {
         longitude: Double,
     ): NostrEventDraft {
         requireSpeedLimit(speedLimit)
+        val (_, qLat) = quantizeCoordinate(latitude)
+        val (_, qLon) = quantizeCoordinate(longitude)
         return NostrEventDraft(
             pubkey = requesterPubkey,
             createdAt = createdAt,
@@ -161,9 +169,9 @@ object RoadstrNostrEvents {
             tags = listOf(
                 listOf("e", eventId),
                 listOf("p", ownerPubkey),
-                listOf("g", geohash(latitude, longitude, 4)),
-                listOf("g", geohash(latitude, longitude, 5)),
-                listOf("g", geohash(latitude, longitude, 6)),
+                listOf("g", geohash(qLat, qLon, 4)),
+                listOf("g", geohash(qLat, qLon, 5)),
+                listOf("g", geohash(qLat, qLon, 6)),
                 listOf("maxspeed", speedLimit.toString()),
             ),
             content = "",
@@ -226,13 +234,12 @@ object RoadstrNostrEvents {
         return result.toString()
     }
 
-    private fun formatCoordinate(value: Double): String {
-        if (!value.isFinite()) return value.toString()
-        val magnitude = BigDecimal.valueOf(abs(value))
-            .setScale(6, RoundingMode.HALF_UP)
-            .toPlainString()
-        val negative = value < 0.0 || value.toRawBits() < 0
-        return if (negative) "-$magnitude" else magnitude
+    private fun quantizeCoordinate(value: Double): Pair<String, Double> {
+        if (!value.isFinite()) return value.toString() to value
+        val scaled = BigDecimal.valueOf(abs(value)).setScale(6, RoundingMode.HALF_UP)
+        val zero = scaled.compareTo(BigDecimal.ZERO) == 0
+        val signed = if (!zero && value < 0.0) scaled.negate() else scaled
+        return signed.toPlainString() to signed.toDouble()
     }
 
     private fun requireSpeedLimit(value: Int) {

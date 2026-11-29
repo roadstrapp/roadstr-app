@@ -90,4 +90,10 @@ class Nip46Test {
         assertNull(Nip46.parseResponse("""{"id":"1","result":"auth_url","error":"javascript:alert(1)"}""")!!.authUrl)
         assertTrue(Nip46.parseResponse("""{"id":"1","result":"ack"}""")!!.authUrl == null)
     }
+
+    @Test
+    fun `bunker secret preserves plus characters`() {
+        val link = NostrBunkerUri.parse("bunker://$signer?relay=wss://r.example&secret=abc+def%2Bghi")!!
+        assertEquals("abc+def+ghi", link.secret)
+    }
 }

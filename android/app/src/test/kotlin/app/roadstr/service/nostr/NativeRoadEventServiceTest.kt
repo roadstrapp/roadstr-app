@@ -6,6 +6,7 @@ import app.roadstr.core.protocol.nostr.RoadstrNostrEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -449,5 +450,166 @@ class NativeRoadEventServiceTest {
         assertTrue(connector.last.closed)
         scheduler.advance(10 * 60 * 1000L)
         assertEquals(1, connector.sockets.size)
+    }
+
+    @Test
+    fun `replaying kind-1315 after kind-1317 preserves the updated speed limit`() {
+        val subject = connectedService()
+        val event = report(category = RoadCategoryWire.SPEED_CAMERA)
+        val id = event["id"] as String
+        subject.eventFrame("sub0", event)
+        subject.eventFrame(
+            "sub0",
+            TestKeys.sign(RoadstrNostrEvents.update(TestKeys.PUBLIC_A, now, id, 80, latitude, longitude, "")),
+        )
+        assertEquals(80, subject.events.value.single().speedLimit)
+
+        // Relay replay of the original kind-1315 event must not revert speedLimit.
+        subject.eventFrame("sub0", event)
+        assertEquals(80, subject.events.value.single().speedLimit)
+    }
+
+    @Test
+    fun `live reports arriving after EOSE schedule confirmation requests`() {
+        val subject = connectedService()
+        val first = report()
+        subject.showWithVotesOpen(first)
+        val sentAfterFirstEose = connector.last.sent.size
+
+        val second = report(key = TestKeys.PRIVATE_B, category = RoadCategoryWire.ACCIDENT)
+        subject.eventFrame("sub0", second)
+        scheduler.advance(300)
+
+        assertTrue(connector.last.sent.size > sentAfterFirstEose)
+        val latestReq = connector.last.sent.last()
+        assertTrue(latestReq, latestReq.contains("\"kinds\":[1316]") && latestReq.contains(second["id"] as String))
+    }
+
+    @Test
+    fun `inadmissible votes do not consume the 200-vote per-event budget`() {
+        val subject = connectedService()
+        val event = report(createdAt = now - 60, expiresAt = now - 60 + fourteenDays)
+        subject.showWithVotesOpen(event)
+
+        // 200 votes predating the report must be rejected before filling votesByEvent.
+        repeat(200) { idx ->
+            val key = "%064x".format(idx + 100)
+            val pub = app.roadstr.core.protocol.nostr.NostrSchnorr.publicKey(key)
+            val staleVote = TestKeys.sign(RoadstrNostrEvents.vote(pub, now - 120, event["id"] as String, true), key)
+            subject.eventFrame("sub1", staleVote)
+        }
+
+        // A valid vote from B must still be accepted.
+        subject.eventFrame("sub1", vote(event, TestKeys.PRIVATE_B, false, now - 10))
+        assertTrue(subject.events.value.isEmpty())
+    }
+
+    @Test
+    fun `manual connect cancels pending reconnect and confirmation tasks and handles empty relays`() {
+        val emptySubject = service(relays = emptyList())
+        emptySubject.connect() // must not throw ArithmeticException
+
+        val subject = connectedService()
+        subject.eventFrame("sub0", report())
+        connector.last.receive(listOf("EOSE", "sub0")) // schedules confTask (300ms)
+        connector.last.end() // schedules reconnectTask
+        val socketsBefore = connector.sockets.size
+
+        subject.connect()
+        assertEquals(socketsBefore + 1, connector.sockets.size)
+        val manualSocket = connector.last
+        manualSocket.open()
+        val sentAfterOpen = manualSocket.sent.size
+
+        // Advancing past reconnect & confTask must not open a duplicate socket or send stale conf REQ.
+        scheduler.advance(10_000)
+        assertEquals(socketsBefore + 1, connector.sockets.size)
+        assertEquals(sentAfterOpen, manualSocket.sent.size)
+    }
+
+    @Test
+    fun `concurrent queue during flushQueue merge is not overwritten`() = runBlocking {
+        val backing = mutableListOf<String>()
+        var raced = false
+        val first = report()
+        val second = report(key = TestKeys.PRIVATE_B, category = RoadCategoryWire.FOG)
+        val firstEvent = NativeRoadEventCodec.parse(first, now)!!
+        val secondEvent = NativeRoadEventCodec.parse(second, now)!!
+
+        val publisherConnector = object : NativeRelayConnector {
+            override fun connect(url: String, events: NativeRelayEvents): NativeRelaySocket {
+                events.onOpen()
+                return object : NativeRelaySocket {
+                    override fun send(text: String): Boolean {
+                        val id = Regex("\"id\":\"([0-9a-f]{64})\"").find(text)?.groupValues?.get(1)
+                        events.onMessage("[\"OK\",\"$id\",false,\"offline\"]")
+                        return true
+                    }
+                    override fun close() {}
+                }
+            }
+        }
+        lateinit var subject: NativeRoadEventService
+        val racingStorage = object : NativePendingReportStorage {
+            override fun read(): List<String> {
+                val snap = synchronized(backing) { backing.toList() }
+                // Simulate queue() running right after flushQueue's read() before write().
+                if (!raced && snap.size == 1 && Thread.currentThread().name == "flush-reader") {
+                    raced = true
+                }
+                return snap
+            }
+            override fun write(rows: List<String>) {
+                synchronized(backing) {
+                    backing.clear()
+                    backing += rows
+                }
+            }
+        }
+        // Trigger queue() from a background thread right between flushQueue's final read() and write().
+        val gateEntered = java.util.concurrent.CountDownLatch(1)
+        val allowWrite = java.util.concurrent.CountDownLatch(1)
+        var readCount = 0
+        val coordinatedStorage = object : NativePendingReportStorage {
+            override fun read(): List<String> {
+                readCount++
+                val snap = synchronized(backing) { backing.toList() }
+                if (readCount == 3) {
+                    // Signal after flushQueue's final read() has already captured the old snapshot.
+                    gateEntered.countDown()
+                    allowWrite.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                return snap
+            }
+            override fun write(rows: List<String>) {
+                synchronized(backing) {
+                    backing.clear()
+                    backing += rows
+                }
+            }
+        }
+        subject = NativeRoadEventService(
+            connector = connector,
+            publisher = NativeRelayPublisher(publisherConnector, listOf("wss://p1.example"), 300),
+            scheduler = scheduler,
+            relays = listOf("wss://a.example"),
+            pendingStorage = coordinatedStorage,
+            nowSeconds = { now },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        )
+        assertTrue(subject.publishReport(first, firstEvent) is NativeReportOutcome.Queued)
+        val flushJob = kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+            subject.flushPending()
+        }
+        assertTrue(gateEntered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        val queueThread = Thread {
+            runBlocking { subject.publishReport(second, secondEvent) }
+        }.apply { start() }
+        Thread.sleep(50)
+        allowWrite.countDown()
+        queueThread.join(2_000)
+        runBlocking { flushJob.join() }
+
+        assertEquals(2, backing.size)
     }
 }

@@ -89,11 +89,11 @@ class NativeZapService(
             }.awaitAll()
         }
         // The newest profile wins: a relay holding a stale one must not send a
-        // zap to an address the user has since changed.
-        val newest = perRelay.flatten()
-            .mapNotNull { event -> addressOf(event)?.let { it to (NativeNostrWire.integral(event["created_at"]) ?: 0L) } }
-            .maxByOrNull { it.second }
-            ?.first ?: return null
+        // zap to an address the user has since changed or removed.
+        val newestEvent = perRelay.flatten()
+            .maxByOrNull { NativeNostrWire.integral(it["created_at"]) ?: Long.MIN_VALUE }
+            ?: return null
+        val newest = addressOf(newestEvent) ?: return null
         if (addressCache.size > MAX_CACHE) addressCache.clear()
         addressCache[pubkey] = newest to (nowSeconds() + CACHE_SECONDS)
         return newest
