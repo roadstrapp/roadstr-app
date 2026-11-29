@@ -467,6 +467,7 @@ private fun RoadEventComposer(
 ) {
     val title = stringResource(R.string.native_road_event_report_title)
     val drag = rememberSheetDragState { onClose(revision) }
+    val invalidSpeed = NativeRoadEventPresenter.hasInvalidSpeed(draft)
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier
@@ -482,7 +483,7 @@ private fun RoadEventComposer(
             shadowElevation = 8.dp,
         ) {
             Column(modifier = Modifier.navigationBarsPadding()) {
-                SheetGrabHandle(drag.handle)
+                if (!draft.submitting) SheetGrabHandle(drag.handle)
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -514,6 +515,12 @@ private fun RoadEventComposer(
                             singleLine = true,
                             label = { Text(stringResource(R.string.native_road_event_report_speed)) },
                             suffix = { Text(draft.speedUnit) },
+                            isError = invalidSpeed,
+                            supportingText = if (invalidSpeed) {
+                                { Text(stringResource(R.string.native_road_event_invalid_speed)) }
+                            } else {
+                                null
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
                     }
@@ -533,7 +540,7 @@ private fun RoadEventComposer(
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
                         onClick = { onSubmit(revision) },
-                        enabled = draft.category != null && !draft.submitting,
+                        enabled = draft.category != null && !draft.submitting && !invalidSpeed,
                         modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
                     ) {
                         if (draft.submitting) {

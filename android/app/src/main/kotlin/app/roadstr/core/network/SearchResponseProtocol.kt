@@ -298,12 +298,22 @@ object SearchResponseProtocol {
         emptyList()
     }
 
-    fun parseOverpassElements(body: String): List<Map<String, Any?>> {
+    fun parseOverpassElements(body: String): List<Map<String, Any?>> = parseOverpassAnswer(body).elements
+
+    /** Elements plus the top-level `remark` Overpass adds when a query timed out or ran out of memory. */
+    data class OverpassAnswer(val elements: List<Map<String, Any?>>, val remark: String?)
+
+    fun parseOverpassAnswer(body: String): OverpassAnswer {
         val data = parseObject(body)
+        val remark = (data["remark"] as? String)?.takeIf(String::isNotBlank)
         val rawElements = when (val value = data["elements"]) {
-            null -> return emptyList()
+            null -> return OverpassAnswer(emptyList(), remark)
             else -> value as List<*>
         }
+        return OverpassAnswer(overpassElements(rawElements), remark)
+    }
+
+    private fun overpassElements(rawElements: List<*>): List<Map<String, Any?>> {
         return rawElements.mapNotNull { value ->
             val raw = value as? Map<*, *> ?: return@mapNotNull null
             linkedMapOf<String, Any?>().also { element ->

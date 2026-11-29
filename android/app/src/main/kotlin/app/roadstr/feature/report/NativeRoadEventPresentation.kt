@@ -237,10 +237,8 @@ object NativeRoadEventPresenter {
     ): NativeRoadEventSubmission? {
         if (draft.submitting || nowSeconds < 0) return null
         val category = draft.category ?: return null
-        val rawSpeed = draft.speedInput.trim().toIntOrNull()
-            ?.takeIf { it in 1..300 }
-        val speedKmh = if (category == RoadCategoryWire.SPEED_CAMERA) {
-            rawSpeed?.let { if (draft.imperial) (it * 1.60934).roundToInt() else it }
+        val speedKmh = if (category == RoadCategoryWire.SPEED_CAMERA && draft.speedInput.isNotBlank()) {
+            speedLimitKmh(draft) ?: return null
         } else {
             null
         }
@@ -253,6 +251,16 @@ object NativeRoadEventPresenter {
             speedLimitKmh = speedKmh,
             expiresAtSeconds = safeClientExpiration(nowSeconds, category.ttlSeconds),
         )
+    }
+
+    fun hasInvalidSpeed(draft: NativeRoadEventDraft): Boolean =
+        draft.category == RoadCategoryWire.SPEED_CAMERA && draft.speedInput.isNotBlank() &&
+            speedLimitKmh(draft) == null
+
+    private fun speedLimitKmh(draft: NativeRoadEventDraft): Int? {
+        val speed = draft.speedInput.trim().toIntOrNull() ?: return null
+        val converted = if (draft.imperial) (speed * 1.60934).roundToInt() else speed
+        return converted.takeIf { it in 5..300 }
     }
 
     fun age(createdAtSeconds: Long, nowSeconds: Long): NativeRoadEventAge {
@@ -354,7 +362,14 @@ class NativeRoadEventSession(
     ): Boolean = synchronized(lock) {
         require(revision >= 0) { "Road-event revision must be non-negative" }
         if (revision <= this.revision) return false
-        val detail = NativeRoadEventPresenter.detail(input, nowSeconds, imperial)
+        // An event that expired (or turned invalid) between the tap and this update is simply
+        // not shown: callers run this from coroutines after profile/zap lookups, where the
+        // presenter's require() crashed the app.
+        val detail = try {
+            NativeRoadEventPresenter.detail(input, nowSeconds, imperial)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
         this.revision = revision
         _state.value = NativeRoadEventSnapshot(
             revision,
@@ -440,26 +455,28 @@ class NativeRoadEventSession(
         if (!active(revision, NativeRoadEventSurface.Composer)) return false
         val draft = _state.value.draft ?: return false
         if (!draft.submitting) return false
-        _state.value = _state.value.copy(draft = draft.copy(submitting = false))
+        _state.value = _state.value.copy(draft = draft.copy(submitting = false).withCurrentUnits())
         true
     }
 
-    fun submissionAccepted(revision: Long): Boolean = hide(revision)
+    fun submissionAccepted(revision: Long): Boolean = synchronized(lock) {
+        if (!active(revision, NativeRoadEventSurface.Composer) || _state.value.draft?.submitting != true) {
+            return false
+        }
+        _state.value = NativeRoadEventSnapshot.hidden(revision)
+        true
+    }
 
     fun updateUnits(imperial: Boolean): Boolean = synchronized(lock) {
         if (this.imperial == imperial) return false
+        // The unit is always remembered; only a draft being published keeps its own until it is
+        // done. Returning early left the whole session in the old unit until the next toggle.
+        this.imperial = imperial
         val draft = _state.value.draft
         if (draft?.submitting == true) return false
-        this.imperial = imperial
         val detail = _state.value.detail
         if (draft != null) {
-            _state.value = _state.value.copy(
-                draft = draft.copy(
-                    speedInput = "",
-                    speedUnit = UnitFormatter(imperial).speedUnit,
-                    imperial = imperial,
-                ),
-            )
+            _state.value = _state.value.copy(draft = draft.withCurrentUnits())
         } else if (detail != null) {
             val formatter = UnitFormatter(imperial)
             _state.value = _state.value.copy(
@@ -485,12 +502,21 @@ class NativeRoadEventSession(
     }
 
     fun hide(revision: Long): Boolean = synchronized(lock) {
-        if (revision != this.revision || _state.value.surface == NativeRoadEventSurface.Hidden) {
+        if (revision != this.revision || _state.value.surface == NativeRoadEventSurface.Hidden ||
+            _state.value.draft?.submitting == true
+        ) {
             return false
         }
         _state.value = NativeRoadEventSnapshot.hidden(revision)
         true
     }
+
+    private fun NativeRoadEventDraft.withCurrentUnits(): NativeRoadEventDraft =
+        if (imperial == this@NativeRoadEventSession.imperial) this else copy(
+            speedInput = "",
+            speedUnit = UnitFormatter(this@NativeRoadEventSession.imperial).speedUnit,
+            imperial = this@NativeRoadEventSession.imperial,
+        )
 
     private fun active(value: Long, surface: NativeRoadEventSurface): Boolean =
         value == revision && _state.value.surface == surface

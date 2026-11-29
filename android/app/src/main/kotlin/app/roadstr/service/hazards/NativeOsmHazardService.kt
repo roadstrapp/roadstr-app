@@ -57,10 +57,11 @@ class NativeOsmHazardService(
                 "out body;"
         },
         classify = { tags ->
-            if (tags.containsKey("traffic_calming")) {
-                NativeOsmHazardKind.SpeedBump
-            } else {
-                NativeOsmHazardKind.Crosswalk
+            val calming = (tags["traffic_calming"] as? String).orEmpty()
+            when {
+                calming.split(';').any { it.trim() in BUMP_TAGS } -> NativeOsmHazardKind.SpeedBump
+                tags["highway"] == "crossing" -> NativeOsmHazardKind.Crosswalk
+                else -> null
             }
         },
     )
@@ -78,7 +79,7 @@ class NativeOsmHazardService(
         private val label: String,
         private val overpass: NativeOverpassClient,
         private val query: (NativeOverpassClient, GeoPoint) -> String,
-        private val classify: (Map<*, *>) -> NativeOsmHazardKind,
+        private val classify: (Map<*, *>) -> NativeOsmHazardKind?,
     ) {
         private var cached: List<NativeOsmHazard> = emptyList()
         private var lastQueryPosition: GeoPoint? = null
@@ -170,13 +171,15 @@ class NativeOsmHazardService(
                 if (!latitude.isFinite() || !longitude.isFinite()) continue
                 if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) continue
                 val tags = element["tags"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
-                result += NativeOsmHazard(id, latitude, longitude, classify(tags))
+                val kind = classify(tags) ?: continue
+                result += NativeOsmHazard(id, latitude, longitude, kind)
             }
             return result
         }
     }
 
     private companion object {
+        val BUMP_TAGS = setOf("bump", "hump", "table", "cushion", "mini_bumps", "choked_table")
         const val RADIUS_METERS = 1_500
         const val MAX_RESULTS = 400
         const val MAX_BYTES = 2L * 1024 * 1024

@@ -41,4 +41,5 @@
     <string name="native_road_event_privacy_title">Public report</string>
     <string name="native_road_event_privacy_body">This report publishes its exact position, time, content and your public key to Nostr relays. It is pseudonymous, not anonymous, can be linked to your other reports, and relay deletion cannot be guaranteed.</string>
     <string name="native_road_event_understand">I understand</string>
+    <string name="native_road_event_invalid_speed">Enter a limit between 5 and 300 km/h (3–186 mph), or leave it blank.</string>
 </resources>

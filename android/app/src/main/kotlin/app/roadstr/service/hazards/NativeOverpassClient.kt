@@ -75,8 +75,7 @@ class NativeOverpassClient(
 
     /**
      * Runs [query] against the current mirror and returns its `elements`.
-     * Throws on a transport failure or a non-200 status, so a caller that
-     * caches "nothing here" can tell a real empty answer from a dead mirror.
+     * Throws on transport failures, unsuccessful HTTP status or Overpass errors.
      */
     suspend fun fetchElements(
         query: String,
@@ -88,7 +87,9 @@ class NativeOverpassClient(
             NativeHttpRequestLimits(timeoutMillis = timeoutMillis, maxResponseBytes = maxBytes),
         )
         if (response.statusCode != 200) throw NativeOverpassException(response.statusCode)
-        return SearchResponseProtocol.parseOverpassElements(response.bodyUtf8)
+        val answer = SearchResponseProtocol.parseOverpassAnswer(response.bodyUtf8)
+        if (answer.remark != null) throw IOException("Overpass query did not complete")
+        return answer.elements
     }
 
     /**

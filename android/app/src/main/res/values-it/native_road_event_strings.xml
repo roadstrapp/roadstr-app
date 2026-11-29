@@ -41,4 +41,5 @@
     <string name="native_road_event_privacy_title">Report pubblico</string>
     <string name="native_road_event_privacy_body">Il report pubblicherà sui relay Nostr posizione esatta, orario, contenuto e chiave pubblica. È pseudonimo, non anonimo, può essere collegato agli altri tuoi report e la cancellazione dai relay non può essere garantita.</string>
     <string name="native_road_event_understand">Ho capito</string>
+    <string name="native_road_event_invalid_speed">Inserisci un limite tra 5 e 300 km/h (3–186 mph), oppure lascia il campo vuoto.</string>
 </resources>

@@ -44,6 +44,42 @@ class NativeZtlServiceTest {
     }
 
     @Test
+    fun `a relation whose outer ways run in different directions is one closed zone`() = runBlocking {
+        // Square 45.01..45.02 x 10.01..10.02 in three outer ways; the second is stored backwards.
+        val transport = FakeTransport(
+            """{"elements":[
+              {"type":"relation","id":3,"tags":{"boundary":"traffic_zone","name":"Centro"},
+               "members":[
+                 {"role":"outer","geometry":[{"lat":45.01,"lon":10.01},{"lat":45.01,"lon":10.02}]},
+                 {"role":"outer","geometry":[{"lat":45.02,"lon":10.01},{"lat":45.02,"lon":10.02},{"lat":45.01,"lon":10.02}]},
+                 {"role":"outer","geometry":[{"lat":45.02,"lon":10.01},{"lat":45.01,"lon":10.01}]}
+               ]}
+            ]}""",
+        )
+        val snapshot = NativeZtlService(transport).update(GeoPoint(45.015, 10.015))
+        assertEquals(1, snapshot.zones.size)
+        assertTrue(snapshot.isInside(GeoPoint(45.015, 10.015)))
+        assertFalse(snapshot.isInside(GeoPoint(45.025, 10.015)))
+        // Ordinary "residents only" streets and low-emission zones are not ZTL.
+        assertFalse(transport.query.contains("destination"))
+        assertFalse(transport.query.contains("low_emission_zone"))
+    }
+
+    @Test
+    fun `two separate outer areas stay two zones`() {
+        val square = { lat: Double ->
+            listOf(GeoPoint(lat, 10.0), GeoPoint(lat, 10.01), GeoPoint(lat + 0.01, 10.01), GeoPoint(lat + 0.01, 10.0), GeoPoint(lat, 10.0))
+        }
+        assertEquals(2, NativeZtlService(FakeTransport("{}")).assembleRings(listOf(square(45.0), square(45.1))).size)
+    }
+
+    @Test
+    fun `an incomplete relation member does not invent a closing edge`() {
+        val part = listOf(GeoPoint(45.0, 10.0), GeoPoint(45.0, 10.01), GeoPoint(45.01, 10.01))
+        assertTrue(NativeZtlService(FakeTransport("{}")).assembleRings(listOf(part)).isEmpty())
+    }
+
+    @Test
     fun `country labels use established acronyms only`() {
         assertEquals("ZTL", NativeZtlSnapshot.officialAcronym(GeoPoint(45.4, 10.9)))
         assertEquals("ZAC", NativeZtlSnapshot.officialAcronym(GeoPoint(38.72, -9.14)))

@@ -65,10 +65,12 @@ class NativeOsmHazardServiceTest {
             200 to """{"elements":[
                 {"type":"node","id":10,"lat":38.7,"lon":-9.1,"tags":{"highway":"crossing"}},
                 {"type":"node","id":11,"lat":38.7,"lon":-9.1,"tags":{"traffic_calming":"hump"}},
-                {"type":"node","id":12,"lat":38.7,"lon":-9.1}]}"""
+                {"type":"node","id":12,"lat":38.7,"lon":-9.1,"tags":{"traffic_calming":"island"}},
+                {"type":"node","id":13,"lat":38.7,"lon":-9.1,"tags":{"highway":"crossing","traffic_calming":"no"}}]}"""
         }
         val result = service(transport).crossingsAndBumps(point)
 
+        assertEquals(listOf(10L, 11L, 13L), result.map { it.id })
         assertEquals(
             listOf(
                 NativeOsmHazardKind.Crosswalk,
@@ -139,7 +141,7 @@ class NativeOsmHazardServiceTest {
 
     @Test
     fun `a mirror that refuses falls through to the next one in the same fetch`() = runBlocking {
-        val transport = FakeTransport { 200 to """{"elements":[{"type":"node","id":7,"lat":38.7,"lon":-9.1}]}""" }
+        val transport = FakeTransport { 200 to """{"elements":[{"type":"node","id":7,"lat":38.7,"lon":-9.1,"tags":{"highway":"crossing"}}]}""" }
         val refusing = transport.mirrorsRefusing
         refusing += 0
         val subject = service(transport)
@@ -152,6 +154,21 @@ class NativeOsmHazardServiceTest {
         // The data is cached, so nothing more is asked for the same spot.
         subject.crossingsAndBumps(point)
         assertEquals(2, transport.bodies.size)
+    }
+
+    @Test
+    fun `a partial HTTP 200 reply with an Overpass remark falls through to the next mirror`() = runBlocking {
+        var calls = 0
+        val transport = FakeTransport {
+            if (calls++ == 0) {
+                200 to """{"remark":"runtime error: Query timed out","elements":[{"id":1,"lat":38.7,"lon":-9.1}]}"""
+            } else {
+                200 to """{"elements":[{"id":2,"lat":38.7,"lon":-9.1,"tags":{"remark":"note"}}]}"""
+            }
+        }
+
+        assertEquals(listOf(2L), service(transport).trafficLights(point).map { it.id })
+        assertEquals(2, transport.mirrors.distinct().size)
     }
 
     @Test

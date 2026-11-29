@@ -101,14 +101,15 @@ class NativeOsmSpeedCameraService(
         return false
     }
 
-    @Synchronized
-    private fun beginIfDue(point: GeoPoint): Boolean {
+    // The same lock as update()'s finally, fetchThroughMirrors, reset() and cameras(): with
+    // @Synchronized (the service object) the back-off fields were guarded by two different locks.
+    private fun beginIfDue(point: GeoPoint): Boolean = synchronized(lock) {
         if (fetching) return false
         val now = clock()
         if (nextRetryAt?.let { now.isBefore(it) } == true) return false
         if (!POLICY.isDue(lastQueryPosition, point, lastSuccessAt, now)) return false
         fetching = true
-        return true
+        true
     }
 
     private fun query(point: GeoPoint): String {

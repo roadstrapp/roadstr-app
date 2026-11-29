@@ -159,18 +159,18 @@ class NativeZtlService(
             [out:json][timeout:20];
             (
               way[highway~"^(living_street|residential|unclassified|service|tertiary|secondary|primary)$"]
-                 [~"^(access|motor_vehicle|vehicle|motorcar)$"~"^(no|destination|permit|delivery)$"]
+                 [~"^(access|motor_vehicle|vehicle|motorcar)$"~"^(no|permit|delivery)$"]
                  (around:2000,$lat,$lon);
               way[highway=pedestrian]
-                 [~"^(access|motor_vehicle|vehicle|motorcar)$"~"^(no|destination|permit|delivery)$"]
+                 [~"^(access|motor_vehicle|vehicle|motorcar)$"~"^(no|permit|delivery)$"]
                  (around:2000,$lat,$lon);
               way[highway~"^(living_street|residential|unclassified|service|tertiary|secondary|primary|pedestrian)$"]
-                 [~"^(access|motor_vehicle|vehicle|motorcar):conditional$"~"^(no|destination|permit|delivery)"]
+                 [~"^(access|motor_vehicle|vehicle|motorcar):conditional$"~"^(no|permit|delivery)"]
                  (around:2000,$lat,$lon);
               way(around:3000,$lat,$lon)["zone:traffic"~"(restricted|limited)",i];
               relation(around:3000,$lat,$lon)["zone:traffic"~"(restricted|limited)",i];
               relation(around:3000,$lat,$lon)["boundary"="traffic_zone"];
-              relation(around:3000,$lat,$lon)["boundary"~"^(restricted_area|limited_traffic_zone|low_emission_zone)$"];
+              relation(around:3000,$lat,$lon)["boundary"~"^(restricted_area|limited_traffic_zone)$"];
               relation(around:3000,$lat,$lon)["name"~"ZTL",i]["access"!="yes"];
               way(around:3000,$lat,$lon)["name"~"ZTL",i]["area"="yes"];
             );
@@ -202,24 +202,44 @@ class NativeZtlService(
                     }
                 }
                 "relation" -> if (zones.size < MAX_ZONES) {
-                    val outer = ArrayList<GeoPoint>()
                     val members = element["members"] as? List<*> ?: emptyList<Any?>()
-                    for (raw in members) {
-                        val member = raw as? Map<*, *> ?: continue
-                        if (member["role"] != "outer") continue
-                        val part = geometry(member["geometry"] as? List<*>)
-                        if (part.isEmpty()) continue
-                        if (outer.lastOrNull() == part.first()) outer.addAll(part.drop(1)) else outer.addAll(part)
-                        if (outer.size + retainedPoints > MAX_RETAINED_POINTS) break
+                    val parts = members.mapNotNull { raw ->
+                        val member = raw as? Map<*, *> ?: return@mapNotNull null
+                        if (member["role"] != "outer") return@mapNotNull null
+                        geometry(member["geometry"] as? List<*>).takeIf { it.size >= 2 }
                     }
-                    if (outer.size >= 3 && outer.size + retainedPoints <= MAX_RETAINED_POINTS) {
-                        zones += NativeZtlZone(name, outer)
-                        retainedPoints += outer.size
+                    for (ring in assembleRings(parts)) {
+                        if (zones.size >= MAX_ZONES || ring.size + retainedPoints > MAX_RETAINED_POINTS) break
+                        zones += NativeZtlZone(name, ring)
+                        retainedPoints += ring.size
                     }
                 }
             }
         }
         return NativeZtlSnapshot(revision, zones, ways)
+    }
+
+    /**
+     * Joins a relation's outer ways into closed rings. OSM does not order or orient member
+     * ways: one can run the other way (it must be reversed) and a zone can have several
+     * separate outer areas (each its own ring). Appending them as they came gave
+     * self-intersecting polygons, so the inside/outside test answered the wrong way.
+     */
+    internal fun assembleRings(parts: List<List<GeoPoint>>): List<List<GeoPoint>> {
+        val pool = parts.filter { it.size >= 2 }.toMutableList()
+        val rings = ArrayList<List<GeoPoint>>()
+        while (pool.isNotEmpty()) {
+            val ring = ArrayList(pool.removeAt(0))
+            while (ring.first() != ring.last()) {
+                val end = ring.last()
+                val index = pool.indexOfFirst { it.first() == end || it.last() == end }
+                if (index < 0) break
+                val next = pool.removeAt(index)
+                ring.addAll((if (next.first() == end) next else next.asReversed()).drop(1))
+            }
+            if (ring.size >= 4 && ring.first() == ring.last()) rings += ring
+        }
+        return rings
     }
 
     private fun geometry(raw: List<*>?): List<GeoPoint> = raw.orEmpty().mapNotNull { value ->

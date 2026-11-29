@@ -172,15 +172,14 @@ class NativeRoadEventPresentationTest {
             base.copy(category = RoadCategoryWire.HAZARD, speedInput = "60"),
             NOW,
         )!!
-        val invalidOptional = NativeRoadEventPresenter.submission(
-            7,
-            base.copy(category = RoadCategoryWire.SPEED_CAMERA, speedInput = "bad"),
-            NOW,
-        )!!
+        val optional = base.copy(category = RoadCategoryWire.SPEED_CAMERA)
 
         assertEquals(97, camera.speedLimitKmh)
         assertNull(hazard.speedLimitKmh)
-        assertNull(invalidOptional.speedLimitKmh)
+        assertNull(NativeRoadEventPresenter.submission(7, optional, NOW)!!.speedLimitKmh)
+        for (invalid in listOf("bad", "200", "2")) {
+            assertNull(NativeRoadEventPresenter.submission(7, optional.copy(speedInput = invalid), NOW))
+        }
     }
 
     @Test
@@ -229,12 +228,25 @@ class NativeRoadEventPresentationTest {
         assertEquals(RoadCategoryWire.ACCIDENT, first?.category)
         assertTrue(session.state.value.draft?.submitting == true)
         assertNull(session.beginSubmission(12, NOW))
+        assertFalse(session.hide(12))
         assertFalse(session.updateUnits(imperial = true))
         assertTrue(session.submissionFailed(12))
         assertTrue(session.state.value.draft?.submitting == false)
+        assertEquals("mph", session.state.value.draft?.speedUnit)
         assertTrue(session.beginSubmission(12, NOW) != null)
         assertTrue(session.submissionAccepted(12))
         assertEquals(NativeRoadEventSurface.Hidden, session.state.value.surface)
+        // The switch made during the publish still counts for the next report.
+        assertTrue(session.showComposer(13, 45.0, 9.0, privacyAcknowledged = true))
+        assertTrue(session.state.value.draft?.imperial == true)
+    }
+
+    @Test
+    fun `a detail that expired after the tap is ignored`() {
+        val session = NativeRoadEventSession()
+        assertFalse(session.showDetail(13, input(expiresAtSeconds = NOW), NOW))
+        assertEquals(NativeRoadEventSurface.Hidden, session.state.value.surface)
+        assertTrue(session.showDetail(13, input(expiresAtSeconds = NOW + 1), NOW))
     }
 
     @Test
