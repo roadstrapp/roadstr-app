@@ -2,6 +2,7 @@ package app.roadstr.core.network
 
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.Duration
 import java.time.Instant
 import org.junit.Assert.assertEquals
@@ -14,6 +15,7 @@ class RetryPolicyParityTest {
     fun `failure and status classification match retry semantics`() {
         assertTrue(NetworkFailureClassifier.classify(SocketTimeoutException()) is TransientFailure)
         assertTrue(NetworkFailureClassifier.classify(SocketException()) is TransientFailure)
+        assertTrue(NetworkFailureClassifier.classify(UnknownHostException()) is TransientFailure)
         assertTrue(
             NetworkFailureClassifier.classify(MalformedResponseException("bad json")) is PermanentFailure,
         )
@@ -38,7 +40,7 @@ class RetryPolicyParityTest {
         assertEquals(Duration.ofSeconds(3), seconds.retryAfter)
         val date = NetworkFailureClassifier.classifyStatus(
             503,
-            retryAfterHeader = "Mon, 01 Jan 2024 00:00:20 GMT",
+            retryAfterHeader = "  Mon, 01 Jan 2024 00:00:20 GMT  ",
             now = now,
         ) as TransientFailure
         assertEquals(Duration.ofSeconds(20), date.retryAfter)
@@ -51,7 +53,7 @@ class RetryPolicyParityTest {
     }
 
     @Test
-    fun `backoff doubles and stops at the ceiling`() {
+    fun `backoff doubles and stops at the ceiling while retryAfter is honoured up to 30 seconds`() {
         val policy = RetryPolicy(
             attempts = 6,
             baseDelay = Duration.ofMillis(100),
@@ -63,8 +65,12 @@ class RetryPolicyParityTest {
         assertEquals(Duration.ofMillis(500), policy.delayBefore(5))
         assertEquals(Duration.ofMillis(500), policy.delayBefore(9))
         assertEquals(
-            Duration.ofMillis(500),
+            Duration.ofSeconds(2),
             policy.delayBefore(2, retryAfter = Duration.ofSeconds(2)),
+        )
+        assertEquals(
+            Duration.ofSeconds(30),
+            policy.delayBefore(2, retryAfter = Duration.ofSeconds(45)),
         )
         assertEquals(1, RetryPolicy.None.attempts)
     }

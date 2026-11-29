@@ -12,6 +12,7 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.valhalla.config.ValhallaConfigBuilder
 import com.valhalla.valhalla.Valhalla
+import com.valhalla.valhalla.ValhallaException
 import com.valhalla.valhalla.config.ValhallaConfigManager
 import com.valhalla.valhalla.files.ValhallaFile
 import java.io.Closeable
@@ -72,6 +73,7 @@ class ValhallaLocalRoutingEngine(
     override val id: String = "valhalla-local"
     private val sessionLock = Any()
     private val openSessions = linkedMapOf<String, SessionEntry>()
+    private var closed = false
 
     override suspend fun route(request: RoutingEngineRequest): RoutingEngineOutcome {
         if (request.mode != NativeRouteTransportMode.Driving) {
@@ -79,59 +81,215 @@ class ValhallaLocalRoutingEngine(
         }
         val dataset = request.localDataset
             ?: return RoutingEngineOutcome.Unavailable(RoutingEngineUnavailableReason.DatasetMissing)
-        val json = runCatching { requestJson(request) }.getOrElse {
+        runCatching { requestJson(request) }.getOrElse {
             return RoutingEngineOutcome.Failed(RoutingEngineFailureKind.InvalidRequest)
         }
         return withContext(Dispatchers.IO) {
-            coroutineContext.ensureActive()
-            val raw = try {
-                synchronized(sessionLock) { session(dataset).routeRaw(json) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: IOException) {
-                return@withContext RoutingEngineOutcome.Unavailable(
-                    RoutingEngineUnavailableReason.DatasetInvalid,
-                )
-            } catch (_: Exception) {
-                return@withContext RoutingEngineOutcome.Failed(RoutingEngineFailureKind.EngineFailure)
-            }
-            coroutineContext.ensureActive()
-            parse(raw)
+            routeWithFallbacks(request, dataset)
         }
     }
 
     fun closeDataset(datasetId: String) {
-        synchronized(sessionLock) { openSessions.remove(datasetId)?.session?.close() }
+        val toClose = synchronized(sessionLock) {
+            val removed = openSessions.remove(datasetId) ?: return
+            if (removed.inFlight == 0) {
+                removed.session
+            } else {
+                removed.pendingClose = true
+                null
+            }
+        }
+        if (toClose != null) closeQuietly(toClose)
     }
 
     override fun close() {
         val entries = synchronized(sessionLock) {
-            openSessions.values.toList().also { openSessions.clear() }
+            closed = true
+            openSessions.values.toList().also { openSessions.clear() }.filter { entry ->
+                if (entry.inFlight == 0) {
+                    true
+                } else {
+                    entry.pendingClose = true
+                    false
+                }
+            }
         }
-        entries.forEach { runCatching { it.session.close() } }
+        entries.forEach { closeQuietly(it.session) }
     }
 
-    private fun session(dataset: LocalRoutingDataset): LocalValhallaSession {
-        val current = openSessions[dataset.id]
-        if (current?.dataset == dataset) return current.session
-        current?.session?.close()
-        return sessions.open(dataset).also { opened ->
-            openSessions[dataset.id] = SessionEntry(dataset, opened)
+    private suspend fun routeWithFallbacks(
+        request: RoutingEngineRequest,
+        dataset: LocalRoutingDataset,
+    ): RoutingEngineOutcome {
+        var attempt = executeAttempt(request, dataset)
+        if (attempt is AttemptResult.ErrorCode &&
+            attempt.code == AREA_NOT_DOWNLOADED_CODE &&
+            request.originHeadingDegrees != null
+        ) {
+            attempt = executeAttempt(request.copy(originHeadingDegrees = null), dataset)
+        }
+        if (request.avoidance == RoutingRouteAvoidance.HighwayAndTollFree &&
+            shouldRetrySoftAvoidance(attempt)
+        ) {
+            val softRequest = request.copy(avoidance = RoutingRouteAvoidance.MinimizedHighwaysAndTolls)
+            attempt = executeAttempt(softRequest, dataset)
+            if (attempt is AttemptResult.ErrorCode &&
+                attempt.code == AREA_NOT_DOWNLOADED_CODE &&
+                softRequest.originHeadingDegrees != null
+            ) {
+                attempt = executeAttempt(softRequest.copy(originHeadingDegrees = null), dataset)
+            }
+        }
+        return when (attempt) {
+            is AttemptResult.Outcome -> attempt.outcome
+            is AttemptResult.ErrorCode -> errorOutcome(attempt.code)
+            is AttemptResult.Parsed -> RoutingEngineOutcome.Success(
+                listOf(applyAvoidanceMetadata(request.avoidance, attempt)),
+            )
         }
     }
 
-    private fun parse(raw: String): RoutingEngineOutcome {
+    private fun shouldRetrySoftAvoidance(attempt: AttemptResult): Boolean = when (attempt) {
+        is AttemptResult.ErrorCode -> true
+        is AttemptResult.Parsed -> attempt.hasHighway || attempt.hasToll
+        is AttemptResult.Outcome -> false
+    }
+
+    private suspend fun executeAttempt(
+        request: RoutingEngineRequest,
+        dataset: LocalRoutingDataset,
+    ): AttemptResult {
+        coroutineContext.ensureActive()
+        val json = runCatching { requestJson(request) }.getOrElse {
+            return AttemptResult.Outcome(RoutingEngineOutcome.Failed(RoutingEngineFailureKind.InvalidRequest))
+        }
+        val entry = try {
+            acquireSession(dataset)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: EngineClosedException) {
+            return AttemptResult.Outcome(RoutingEngineOutcome.Failed(RoutingEngineFailureKind.EngineFailure))
+        } catch (_: Exception) {
+            return AttemptResult.Outcome(RoutingEngineOutcome.Unavailable(RoutingEngineUnavailableReason.DatasetInvalid))
+        }
+
+        val raw = try {
+            entry.session.routeRaw(json)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            return AttemptResult.Outcome(RoutingEngineOutcome.Unavailable(RoutingEngineUnavailableReason.DatasetInvalid))
+        } catch (internal: ValhallaException.Internal) {
+            return AttemptResult.ErrorCode(valhallaExceptionCode(internal))
+        } catch (_: ValhallaException.InvalidResponse) {
+            return AttemptResult.Outcome(RoutingEngineOutcome.Failed(RoutingEngineFailureKind.InvalidResponse))
+        } catch (_: Exception) {
+            return AttemptResult.Outcome(RoutingEngineOutcome.Failed(RoutingEngineFailureKind.EngineFailure))
+        } finally {
+            releaseSession(entry)
+        }
+        coroutineContext.ensureActive()
         val errorCode = responseErrorCode(raw)
-        if (errorCode == AREA_NOT_DOWNLOADED_CODE) {
-            return RoutingEngineOutcome.Unavailable(RoutingEngineUnavailableReason.AreaNotDownloaded)
-        }
-        if (errorCode != null) return RoutingEngineOutcome.Failed(RoutingEngineFailureKind.InvalidRequest)
+        if (errorCode != null) return AttemptResult.ErrorCode(errorCode)
         return try {
-            RoutingEngineOutcome.Success(listOf(RoutingResponseProtocol.parseValhalla(raw).route))
+            val parsed = RoutingResponseProtocol.parseValhalla(raw)
+            AttemptResult.Parsed(
+                parsed = parsed,
+                hasHighway = parsed.summary["has_highway"] == true,
+                hasToll = parsed.summary["has_toll"] == true,
+            )
         } catch (_: RoutingResponseException) {
-            RoutingEngineOutcome.Failed(RoutingEngineFailureKind.InvalidResponse)
+            AttemptResult.Outcome(RoutingEngineOutcome.Failed(RoutingEngineFailureKind.InvalidResponse))
         }
     }
+
+    private fun acquireSession(dataset: LocalRoutingDataset): SessionEntry {
+        val toClose = mutableListOf<LocalValhallaSession>()
+        try {
+            return synchronized(sessionLock) {
+                if (closed) throw EngineClosedException()
+                val existing = openSessions[dataset.id]
+                if (existing?.dataset == dataset) {
+                    openSessions.remove(dataset.id)
+                    openSessions[dataset.id] = existing
+                    existing.inFlight++
+                    return@synchronized existing
+                }
+                if (existing != null) {
+                    openSessions.remove(dataset.id)
+                    if (existing.inFlight == 0) {
+                        toClose += existing.session
+                    } else {
+                        existing.pendingClose = true
+                    }
+                }
+                while (openSessions.size >= MAX_OPEN_SESSIONS) {
+                    val eldest = openSessions.entries.iterator().next()
+                    openSessions.remove(eldest.key)
+                    if (eldest.value.inFlight == 0) {
+                        toClose += eldest.value.session
+                    } else {
+                        eldest.value.pendingClose = true
+                    }
+                }
+                val opened = sessions.open(dataset)
+                SessionEntry(dataset, opened, inFlight = 1).also { entry ->
+                    openSessions[dataset.id] = entry
+                }
+            }
+        } finally {
+            toClose.forEach(::closeQuietly)
+        }
+    }
+
+    private fun releaseSession(entry: SessionEntry) {
+        val closeNow = synchronized(sessionLock) {
+            entry.inFlight--
+            if (entry.inFlight == 0 && entry.pendingClose) {
+                entry.pendingClose = false
+                true
+            } else {
+                false
+            }
+        }
+        if (closeNow) closeQuietly(entry.session)
+    }
+
+    private fun closeQuietly(session: LocalValhallaSession) {
+        runCatching { session.close() }
+    }
+
+    private fun errorOutcome(errorCode: Int?): RoutingEngineOutcome = when (errorCode) {
+        AREA_NOT_DOWNLOADED_CODE -> RoutingEngineOutcome.Unavailable(RoutingEngineUnavailableReason.AreaNotDownloaded)
+        null -> RoutingEngineOutcome.Failed(RoutingEngineFailureKind.EngineFailure)
+        else -> RoutingEngineOutcome.Failed(RoutingEngineFailureKind.InvalidRequest)
+    }
+
+    private fun applyAvoidanceMetadata(
+        requested: RoutingRouteAvoidance,
+        parsed: AttemptResult.Parsed,
+    ): app.roadstr.core.network.RoutingParsedRoute {
+        val resolvedAvoidance = when (requested) {
+            RoutingRouteAvoidance.None -> RoutingRouteAvoidance.None
+            RoutingRouteAvoidance.OffRoadAvoided -> RoutingRouteAvoidance.OffRoadAvoided
+            RoutingRouteAvoidance.HighwayAndTollFree,
+            RoutingRouteAvoidance.MinimizedHighwaysAndTolls,
+            -> if (parsed.hasHighway || parsed.hasToll) {
+                RoutingRouteAvoidance.MinimizedHighwaysAndTolls
+            } else {
+                RoutingRouteAvoidance.HighwayAndTollFree
+            }
+        }
+        return parsed.parsed.route.copy(
+            avoidance = resolvedAvoidance,
+            fromAvoidanceRouter = requested != RoutingRouteAvoidance.None,
+        )
+    }
+
+    private fun valhallaExceptionCode(error: ValhallaException.Internal): Int? =
+        error.message?.let { message ->
+            ERROR_RESPONSE_CODE.find(message)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
 
     private fun responseErrorCode(raw: String): Int? {
         val root = runCatching { BoundedJsonParser(raw).parse() as? Map<*, *> }.getOrNull()
@@ -185,13 +343,29 @@ class ValhallaLocalRoutingEngine(
         RoutingRouteAvoidance.OffRoadAvoided -> "\"use_tracks\":0"
     }
 
-    private data class SessionEntry(
+    private class SessionEntry(
         val dataset: LocalRoutingDataset,
         val session: LocalValhallaSession,
+        var inFlight: Int = 0,
+        var pendingClose: Boolean = false,
     )
 
-    private companion object {
+    private sealed interface AttemptResult {
+        data class Outcome(val outcome: RoutingEngineOutcome) : AttemptResult
+        data class ErrorCode(val code: Int?) : AttemptResult
+        data class Parsed(
+            val parsed: app.roadstr.core.network.ValhallaParsedResponse,
+            val hasHighway: Boolean,
+            val hasToll: Boolean,
+        ) : AttemptResult
+    }
+
+    private class EngineClosedException : IllegalStateException()
+
+    companion object {
         const val AREA_NOT_DOWNLOADED_CODE = 171
         const val MAX_VIA = 8
+        const val MAX_OPEN_SESSIONS = 4
+        private val ERROR_RESPONSE_CODE = Regex("""(?:ValhallaError|ErrorResponse)\(code=(-?\d+)\b""")
     }
 }

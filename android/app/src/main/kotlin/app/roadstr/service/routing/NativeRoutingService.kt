@@ -219,9 +219,15 @@ class NativeRoutingService internal constructor(
     suspend fun getRerouteRoutesWithoutUTurn(query: NativeRoutingQuery): List<RoutingParsedRoute> {
         val heading = query.originBearingDegrees
         if (query.configuration.provider == RoutingProvider.OSRM && heading != null) {
-            val wide = getRoutes(
-                query.copy(originBearingToleranceDegrees = RerouteUTurnPolicy.WIDE_BEARING_TOLERANCE_DEGREES),
-            )
+            val wide = try {
+                getRoutes(
+                    query.copy(originBearingToleranceDegrees = RerouteUTurnPolicy.WIDE_BEARING_TOLERANCE_DEGREES),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: NativeRoutingException) {
+                emptyList()
+            }
             val usable = RerouteUTurnPolicy.withoutReversals(wide, heading)
             if (usable.isNotEmpty()) return usable
         }

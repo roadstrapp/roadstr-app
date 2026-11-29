@@ -1,5 +1,6 @@
 package app.roadstr.service.routing
 
+import app.roadstr.core.network.RoutingAvoidanceMode
 import app.roadstr.core.network.RoutingParsedRoute
 import app.roadstr.core.network.RoutingProviderConfiguration
 import app.roadstr.core.network.RoutingRequestPoint
@@ -125,6 +126,28 @@ class OnlineRoutingEngine(
             return RoutingEngineOutcome.Unavailable(RoutingEngineUnavailableReason.ModeUnsupported)
         }
         return try {
+            val avoidanceMode = if (request.mode == NativeRouteTransportMode.Driving) {
+                when (request.avoidance) {
+                    RoutingRouteAvoidance.None -> null
+                    RoutingRouteAvoidance.HighwayAndTollFree,
+                    RoutingRouteAvoidance.MinimizedHighwaysAndTolls,
+                    -> RoutingAvoidanceMode.HIGHWAYS_AND_TOLLS
+                    RoutingRouteAvoidance.OffRoadAvoided -> RoutingAvoidanceMode.OFF_ROAD
+                }
+            } else {
+                null
+            }
+            if (avoidanceMode != null && request.via.isEmpty()) {
+                val route = service.getAvoidanceRoute(
+                    NativeAvoidanceRoutingQuery(
+                        origin = request.origin,
+                        destination = request.destination,
+                        mode = avoidanceMode,
+                        languageCode = request.languageCode,
+                    ),
+                )
+                return RoutingEngineOutcome.Success(listOf(route))
+            }
             val query = NativeRoutingQuery(
                 origin = request.origin,
                 destination = request.destination,
@@ -133,6 +156,8 @@ class OnlineRoutingEngine(
                 vehicle = request.mode.wireValue,
                 via = request.via,
                 requestAlternatives = request.requestAlternatives,
+                originBearingDegrees = request.originHeadingDegrees,
+                originBearingToleranceDegrees = request.originHeadingToleranceDegrees,
             )
             val routes = service.getRoutes(query)
             RoutingEngineOutcome.Success(routes)

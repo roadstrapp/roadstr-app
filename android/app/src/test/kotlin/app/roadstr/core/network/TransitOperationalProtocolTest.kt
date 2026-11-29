@@ -90,4 +90,21 @@ class TransitOperationalProtocolTest {
         assertEquals(0xFFFF0000L, lines.first().colorArgb)
         assertNull(lines.last().shortName)
     }
+
+    @Test
+    fun `loopback IPv6 endpoint and path prefix before api are preserved`() {
+        val loopback = TransitOperationalProtocol.nearbyStopsRequest(
+            endpoint = "http://[::1]:8080/api/v6/plan",
+            location = TransitRequestPoint(45.0, 9.0),
+        )
+        assertTrue(loopback.uri, loopback.uri.startsWith("http://[::1]:8080/api/v1/reverse-geocode?"))
+
+        val prefixed = TransitOperationalProtocol.searchStopsRequest(
+            endpoint = "https://proxy.example.org/motis/api/v6/plan",
+            query = "Roma",
+            location = null,
+            languageCode = null,
+        )
+        assertTrue(prefixed.uri, prefixed.uri.startsWith("https://proxy.example.org/motis/api/v1/geocode?"))
+    }
 }

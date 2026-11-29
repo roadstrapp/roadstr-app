@@ -173,7 +173,8 @@ object RoutingRequestProtocol {
             ""
         } else {
             val normalized = floorMod(dartRound(originBearingDegrees), 360L)
-            "&bearings=$normalized,$originBearingToleranceDegrees;"
+            val slots = ";".repeat(stops.size + 1)
+            "&bearings=$normalized,$originBearingToleranceDegrees$slots"
         }
         val middle = if (stops.isEmpty()) "" else stops.joinToString(";") + ";"
         val uri = buildString {

@@ -123,6 +123,42 @@ class RoutingResponseProtocolParityTest {
         }
     }
 
+    @Test
+    fun `graphhopper max_speed cumulative offsets above path distance are scaled instead of rejected`() {
+        val body = """
+            {
+              "paths": [
+                {
+                  "distance": 100.0,
+                  "time": 10000,
+                  "points": {
+                    "type": "LineString",
+                    "coordinates": [[9.0, 45.0], [9.002, 45.0]]
+                  },
+                  "instructions": [
+                    {"text": "Continue", "distance": 100.0, "sign": 0, "interval": [0, 1]}
+                  ],
+                  "details": {
+                    "max_speed": [
+                      [0, 1, 50],
+                      [1, 1, 80]
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val route = RoutingResponseProtocol.parseGraphHopper(
+            body,
+            RoutingResponsePoint(45.0, 9.0),
+        )
+
+        assertEquals(2, route.speedLimits.size)
+        assertEquals(0.0, route.speedLimits[0].distFromStartM, 0.0)
+        assertTrue(route.speedLimits[1].distFromStartM <= route.totalDistanceM)
+    }
+
     private fun evaluate(fields: List<String>): String {
         val operation = fields[0]
         val language = fields[2]

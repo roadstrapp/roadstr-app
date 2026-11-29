@@ -3,6 +3,7 @@ package app.roadstr.core.network
 import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RoutingRequestProtocolParityTest {
@@ -140,6 +141,21 @@ class RoutingRequestProtocolParityTest {
 
     private fun decodeOptional(encoded: String): String? =
         encoded.takeUnless { it == "-" }?.let(::decode)
+
+    @Test
+    fun `osrmRoute emits one bearing slot per waypoint coordinate including destination`() {
+        val request = RoutingRequestProtocol.osrmRoute(
+            origin = RoutingRequestPoint(45.0, 9.0),
+            destination = RoutingRequestPoint(45.2, 9.2),
+            vehicle = "driving",
+            via = listOf(RoutingRequestPoint(45.1, 9.1)),
+            requestAlternatives = false,
+            originBearingDegrees = 91.4,
+            originBearingToleranceDegrees = 45,
+        )
+
+        assertTrue(request.uri, request.uri.contains("bearings=91,45;;"))
+    }
 
     private fun decode(encoded: String): String {
         val padded = encoded + "=".repeat((4 - encoded.length % 4) % 4)

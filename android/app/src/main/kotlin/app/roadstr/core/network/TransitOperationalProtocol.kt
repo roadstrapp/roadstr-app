@@ -329,11 +329,18 @@ object TransitOperationalProtocol {
         query: List<Pair<String, String>>,
     ): TransitProviderRequest {
         val source = validateEndpoint(endpoint)
-        val base = "${source.scheme}://${source.rawAuthority}"
+        val base = "${source.scheme}://${source.rawAuthority}${basePathPrefix(source.rawPath)}"
         val encoded = query.joinToString("&") { (key, value) ->
             "${encode(key)}=${encode(value)}"
         }
         return TransitProviderRequest("$base$path?$encoded", userAgentHeaders)
+    }
+
+    private fun basePathPrefix(rawPath: String?): String {
+        if (rawPath.isNullOrEmpty() || rawPath == "/") return ""
+        val apiIndex = rawPath.indexOf("/api/")
+        val stripped = if (apiIndex >= 0) rawPath.substring(0, apiIndex) else rawPath
+        return stripped.trimEnd('/')
     }
 
     private fun parseArray(body: String): List<*> = try {
@@ -355,7 +362,7 @@ object TransitOperationalProtocol {
     private fun validateEndpoint(value: String): URI {
         val uri = runCatching { URI(value) }.getOrNull()
             ?: throw IllegalArgumentException("Invalid transit endpoint")
-        val loopback = uri.host?.lowercase() in setOf("localhost", "127.0.0.1", "::1")
+        val loopback = uri.host?.lowercase()?.removeSurrounding("[", "]") in setOf("localhost", "127.0.0.1", "::1")
         require(uri.host != null && uri.rawUserInfo == null && (uri.scheme == "https" || uri.scheme == "http" && loopback)) {
             "Transit endpoint must use HTTPS or loopback HTTP"
         }

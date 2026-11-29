@@ -177,6 +177,7 @@ object RoutingResponseProtocol {
             )
         }
 
+        val pathDistanceM = ((path["distance"] as? Number)?.toDouble() ?: 0.0).coerceAtLeast(0.0)
         val speedLimits = mutableListOf<RoutingSpeedLimitEntry>()
         try {
             val details = path["details"] as? Map<*, *>
@@ -187,13 +188,20 @@ object RoutingResponseProtocol {
                     cumulative += cumulative.last() +
                         roundedVincentyDistance(coordinates[index - 1], coordinates[index])
                 }
+                val maxCumulative = cumulative.last()
+                val scale = if (maxCumulative > pathDistanceM && maxCumulative > 0.0) {
+                    pathDistanceM / maxCumulative
+                } else {
+                    1.0
+                }
                 for (rawInterval in intervals) {
                     val interval = rawInterval as List<*>
                     val fromIndex = (interval[0] as Number).toInt()
                         .coerceIn(0, coordinates.lastIndex)
                     val value = interval[2]
+                    val dist = (cumulative[fromIndex] * scale).coerceAtMost(pathDistanceM)
                     speedLimits += RoutingSpeedLimitEntry(
-                        distFromStartM = cumulative[fromIndex],
+                        distFromStartM = dist,
                         speedKmh = if (value is Number && value.toDouble() > 0) {
                             value.toInt()
                         } else {

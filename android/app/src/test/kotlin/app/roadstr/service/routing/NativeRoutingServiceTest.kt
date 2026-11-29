@@ -713,6 +713,60 @@ class NativeRoutingServiceTest {
         return output.toString()
     }
 
+    @Test
+    fun `getRerouteRoutesWithoutUTurn maps retry failure to UTurnRejected`(): Unit = runBlocking {
+        val service = NativeRoutingService(
+            NativeRoutingHttpTransport { _, _ ->
+                throw NativeHttpException(NativeHttpFailureKind.Transport)
+            },
+        )
+
+        expectFailure(NativeRoutingFailureKind.UTurnRejected) {
+            service.getRerouteRoutesWithoutUTurn(query(RoutingProvider.OSRM, bearing = 90.0))
+        }
+    }
+
+    @Test
+    fun `OnlineRoutingEngine forwards heading and driving avoidance`() = runBlocking {
+        val uris = mutableListOf<String>()
+        val bodies = mutableListOf<String?>()
+        val service = NativeRoutingService(
+            transport = NativeRoutingHttpTransport { request, _ ->
+                uris += request.uri
+                bodies += request.body
+                if (request.uri.contains("valhalla")) {
+                    response(valhallaBody(hasHighway = false, hasToll = false))
+                } else {
+                    response(osrmBody(1_200.0))
+                }
+            },
+            valhallaEndpointOverride = VALHALLA_TEST_ENDPOINT,
+            osrmRetimeEndpointOverride = OSRM_RETIME_TEST_ENDPOINT,
+        )
+        val engine = OnlineRoutingEngine(service) { query(RoutingProvider.OSRM).configuration }
+
+        val headingOutcome = engine.route(
+            RoutingEngineRequest(
+                origin = RoutingRequestPoint(45.0, 9.0),
+                destination = RoutingRequestPoint(45.1, 9.1),
+                originHeadingDegrees = 180.0,
+                originHeadingToleranceDegrees = 45,
+            ),
+        )
+        assertTrue(headingOutcome is RoutingEngineOutcome.Success)
+        assertTrue(uris.single().contains("bearings=180,45;"))
+
+        val avoidanceOutcome = engine.route(
+            RoutingEngineRequest(
+                origin = RoutingRequestPoint(45.0, 9.0),
+                destination = RoutingRequestPoint(45.1, 9.1),
+                avoidance = RoutingRouteAvoidance.HighwayAndTollFree,
+            ),
+        ) as RoutingEngineOutcome.Success
+        assertEquals(RoutingRouteAvoidance.HighwayAndTollFree, avoidanceOutcome.routes.single().avoidance)
+        assertTrue(uris.any { it.contains("valhalla") && decodeValhallaJson(it).contains("exclude_highways") })
+    }
+
     private suspend fun expectFailure(
         expected: NativeRoutingFailureKind,
         block: suspend () -> Unit,
