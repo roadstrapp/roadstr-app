@@ -42,5 +42,10 @@ class UnitFormatterParityTest {
         val imperial = UnitFormatter(imperial = true)
         assertEquals("in 1.0 miles", imperial.ttsDistanceInline(1609, "en"))
         assertEquals("miglia orarie", imperial.speedUnitForSpeech("it"))
+        assertEquals("tra 1,0 miglia", imperial.ttsDistanceInline(1609, "it"))
+        assertEquals("in 300 Metern", metric.ttsDistanceInline(300, "de"))
+        assertEquals("in 4,5 Kilometern", metric.ttsDistanceInline(4500, "de"))
+        assertEquals("1.0 km", metric.formatDistance(999.7))
+        assertEquals("10 mi", imperial.formatDistance(1609.344 * 9.97))
     }
 }

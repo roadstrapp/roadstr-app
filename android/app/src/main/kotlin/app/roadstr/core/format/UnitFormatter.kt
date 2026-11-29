@@ -17,16 +17,17 @@ class UnitFormatter(private val imperial: Boolean) {
             return if (nowLabel.isNotEmpty()) nowLabel else if (imperial) "0 ft" else "0 m"
         }
         if (imperial) {
-            val feet = metres / METRES_PER_FOOT
-            if (feet < 500) return "${dartRound(feet / 10) * 10} ft"
+            val roundedFeet = dartRound((metres / METRES_PER_FOOT) / 10.0) * 10
+            if (roundedFeet < 500) return "$roundedFeet ft"
             val miles = metres / METRES_PER_MILE
-            return if (miles < 10) "${fixedOne(miles)} mi" else "${dartRound(miles)} mi"
+            val roundedTenths = dartRound(miles * 10)
+            return if (roundedTenths < 100) "${fixedOne(roundedTenths / 10.0)} mi" else "${dartRound(miles)} mi"
         }
-        return if (metres < 1000) {
-            "${dartRound(metres)} m"
-        } else {
-            "${fixedOne(metres / 1000)} km"
-        }
+        val roundedMetres = dartRound(metres)
+        if (roundedMetres < 1000) return "$roundedMetres m"
+        val km = metres / 1000.0
+        val roundedTenths = dartRound(km * 10)
+        return if (roundedTenths < 100) "${fixedOne(roundedTenths / 10.0)} km" else "${dartRound(km)} km"
     }
 
     /**
@@ -126,8 +127,7 @@ class UnitFormatter(private val imperial: Boolean) {
         val feet = dartRound(metres / METRES_PER_FOOT)
         if (feet < 500) return inFeet(dartRound(feet / 10.0) * 10, language)
         val miles = metres / METRES_PER_MILE
-        val value = if (miles < 10) fixedOne(miles) else dartRound(miles).toString()
-        return inMiles(value, language)
+        return inMiles(decimal(miles, language), language)
     }
 
     fun ttsDistanceInline(metres: Int, language: String): String {
@@ -150,6 +150,7 @@ class UnitFormatter(private val imperial: Boolean) {
     }
 
     private fun inMetres(value: Int, language: String): String = when (language) {
+        "de" -> "In $value Metern, "
         "it" -> "Tra $value metri, "
         "es" -> "En $value metros, "
         "fr" -> "Dans $value mètres, "
@@ -160,6 +161,7 @@ class UnitFormatter(private val imperial: Boolean) {
     }
 
     private fun inFeet(value: Int, language: String): String = when (language) {
+        "de" -> "In $value Fuß, "
         "it" -> "Tra $value piedi, "
         "es" -> "En $value pies, "
         "fr" -> "Dans $value pieds, "
@@ -170,6 +172,7 @@ class UnitFormatter(private val imperial: Boolean) {
     }
 
     private fun inKilometres(value: String, language: String): String = when (language) {
+        "de" -> "In $value Kilometern, "
         "it" -> "Tra $value chilometri, "
         "es" -> "En $value kilómetros, "
         "fr" -> "Dans $value kilomètres, "
@@ -180,6 +183,7 @@ class UnitFormatter(private val imperial: Boolean) {
     }
 
     private fun inMiles(value: String, language: String): String = when (language) {
+        "de" -> "In $value Meilen, "
         "it" -> "Tra $value miglia, "
         "es" -> "En $value millas, "
         "fr" -> "Dans $value miles, "

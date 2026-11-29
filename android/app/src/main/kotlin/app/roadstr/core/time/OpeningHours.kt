@@ -58,7 +58,8 @@ object OpeningHours {
         val unsupported = separators.replace(group.replace(input, ""), "")
         if (matches.isEmpty() || unsupported.isNotEmpty()) return OpeningStatus.Unknown
 
-        val week = MutableList(7) { mutableListOf<Interval>() }
+        val own = MutableList(7) { mutableListOf<Interval>() }
+        val carryover = MutableList(7) { mutableListOf<Interval>() }
         var matched = false
         var invalid = false
         for (match in matches) {
@@ -67,8 +68,11 @@ object OpeningHours {
             val timesSpec = match.groups[2]!!.value.lowercase()
             val selectedDays = parseDays(daysSpec)
             if (selectedDays.isEmpty()) continue
+            selectedDays.forEach { day ->
+                own[day].clear()
+                carryover[(day + 1) % 7].clear()
+            }
             if (timesSpec == "off" || timesSpec == "closed") {
-                selectedDays.forEach { week[it].clear() }
                 continue
             }
             for (rawSpan in timesSpec.split(',')) {
@@ -79,10 +83,10 @@ object OpeningHours {
                 }
                 for (day in selectedDays) {
                     when {
-                        span.end > span.start -> week[day].add(span)
+                        span.end > span.start -> own[day].add(span)
                         span.end < span.start -> {
-                            week[day].add(Interval(span.start, MINUTES_PER_DAY))
-                            week[(day + 1) % 7].add(Interval(0, span.end))
+                            own[day].add(Interval(span.start, MINUTES_PER_DAY))
+                            carryover[(day + 1) % 7].add(Interval(0, span.end))
                         }
                     }
                 }
@@ -90,8 +94,9 @@ object OpeningHours {
         }
         if (!matched || invalid) return OpeningStatus.Unknown
 
-        for (day in week.indices) {
-            val sorted = week[day].sortedBy(Interval::start)
+        val week = MutableList(7) { day ->
+            val combined = own[day] + carryover[day]
+            val sorted = combined.sortedBy(Interval::start)
             val merged = mutableListOf<Interval>()
             for (interval in sorted) {
                 val previous = merged.lastOrNull()
@@ -101,7 +106,7 @@ object OpeningHours {
                     merged[merged.lastIndex] = previous.copy(end = interval.end)
                 }
             }
-            week[day] = merged
+            merged
         }
 
         val nowMinute = now.hour * 60 + now.minute
@@ -109,7 +114,12 @@ object OpeningHours {
         for (interval in week[today]) {
             if (nowMinute >= interval.start && nowMinute < interval.end) {
                 val midnight = now.toLocalDate().atStartOfDay()
-                return OpeningStatus(OpenState.OPEN, midnight.plusMinutes(interval.end.toLong()))
+                val nextClose = if (interval.end < MINUTES_PER_DAY) {
+                    midnight.plusMinutes(interval.end.toLong())
+                } else {
+                    followCloseAfterMidnight(week, today, midnight)
+                }
+                return OpeningStatus(OpenState.OPEN, nextClose)
             }
         }
 
@@ -125,6 +135,24 @@ object OpeningHours {
             }
         }
         return OpeningStatus(OpenState.CLOSED, null)
+    }
+
+    private fun followCloseAfterMidnight(
+        week: List<List<Interval>>,
+        today: Int,
+        todayMidnight: LocalDateTime,
+    ): LocalDateTime? {
+        for (offset in 1..7) {
+            val nextDay = (today + offset) % 7
+            val first = week[nextDay].firstOrNull()
+            if (first == null || first.start > 0) {
+                return todayMidnight.plusDays(offset.toLong())
+            }
+            if (first.end < MINUTES_PER_DAY) {
+                return todayMidnight.plusDays(offset.toLong()).plusMinutes(first.end.toLong())
+            }
+        }
+        return null
     }
 
     private data class Interval(val start: Int, val end: Int)

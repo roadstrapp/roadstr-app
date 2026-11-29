@@ -83,4 +83,16 @@ class OpeningHoursParityTest {
             assertEquals(raw, OpenState.UNKNOWN, OpeningHours.evaluate(raw, monday(10, 0)).state)
         }
     }
+
+    @Test
+    fun `later day rules override earlier hours and overnight spans report next-day closing`() {
+        // Semicolon override: Su 10-14 overrides Mo-Su 08-20 so Sunday 16:00 is CLOSED.
+        val overrideStatus = OpeningHours.evaluate("Mo-Su 08:00-20:00; Su 10:00-14:00", sunday(16, 0))
+        assertEquals(OpenState.CLOSED, overrideStatus.state)
+
+        // Overnight span: Monday 23:00 inside Mo-Sa 16:30-02:00 must close Tuesday 02:00, not 00:00.
+        val overnightStatus = OpeningHours.evaluate("Mo-Sa 16:30-02:00, Su 15:00-01:00", monday(23, 0))
+        assertEquals(OpenState.OPEN, overnightStatus.state)
+        assertEquals(LocalDateTime.of(2024, 1, 2, 2, 0), overnightStatus.nextChange)
+    }
 }
