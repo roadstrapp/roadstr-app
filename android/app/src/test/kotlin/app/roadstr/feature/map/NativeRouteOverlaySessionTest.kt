@@ -43,6 +43,21 @@ class NativeRouteOverlaySessionTest {
     }
 
     @Test
+    fun `excessive restriction runs leave the current overlay intact`() {
+        val session = NativeRouteOverlaySession(accent)
+        val count = NativeRouteOverlayCompiler.MAX_ROUTE_RUNS + 2
+        val trace = List(count) { index -> NativeMapPoint(45.0 + index * 0.00001, 9.0) }
+        assertTrue(session.submitRoute(4, trace, List(count) { false }))
+        val previous = session.state.value
+
+        assertFalse(session.updateRestrictions(4, List(count) { it % 2 != 0 }, cursorRestricted = true))
+
+        assertEquals(previous, session.state.value)
+        assertTrue(session.updateProgress(4, 20.0, cursorRestricted = false))
+        assertEquals(1, session.state.value.snapshot.payload().activeFeatureCount)
+    }
+
+    @Test
     fun `alternative preview highlights one route and mutes the others`() {
         val session = NativeRouteOverlaySession(accent)
         val candidates = listOf(

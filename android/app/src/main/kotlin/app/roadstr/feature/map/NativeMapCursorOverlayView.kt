@@ -71,6 +71,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
     private var transitionFrom: NativeMapCursorSnapshot? = null
     private var transitionStartNanos = 0L
     private var frameScheduled = false
+    private var disposed = false
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             frameScheduled = false
@@ -121,6 +122,8 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
 
     fun detach() {
         map = null
+        disposed = true
+        frameLoader.shutdownNow()
         if (frameScheduled) {
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             frameScheduled = false
@@ -133,7 +136,8 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
         val liveMap = map ?: return
         val coordinate = mapCoordinate ?: return
         val screen = liveMap.projection.toScreenLocation(coordinate)
-        val visual = NativeMapCursorVisualPolicy.frame(liveMap.cameraPosition.tilt)
+        val camera = liveMap.cameraPosition
+        val visual = NativeMapCursorVisualPolicy.frame(camera.tilt)
         val from = transitionFrom
         if (from != null) {
             val elapsed = (animationFrameNanos - transitionStartNanos).coerceAtLeast(0L)
@@ -148,6 +152,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
                     screenY = screen.y,
                     visual = visual,
                     value = iconSnapshot,
+                    bearing = camera.bearing,
                     alpha = iconT.toFloat(),
                     iconScale = (.25 + .75 * iconT).toFloat(),
                 )
@@ -157,7 +162,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
             }
             transitionFrom = null
         }
-        drawSnapshotCursor(canvas, screen.x, screen.y, visual, snapshot, 1f, 1f)
+        drawSnapshotCursor(canvas, screen.x, screen.y, visual, snapshot, camera.bearing, 1f, 1f)
     }
 
     private fun drawSnapshotCursor(
@@ -166,6 +171,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
         screenY: Float,
         visual: NativeMapCursorVisualFrame,
         value: NativeMapCursorSnapshot,
+        bearing: Double,
         alpha: Float,
         iconScale: Float,
     ) {
@@ -193,6 +199,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
 
         canvas.translate(screenX, screenY)
         canvas.scale(scale, scale * visual.flatYScale.toFloat())
+        value.headingDegrees?.let { canvas.rotate((it - bearing).toFloat()) }
         canvas.translate(
             (-NativeMapCursorVisualPolicy.WIDTH_DP / 2.0).toFloat(),
             (-NativeMapCursorVisualPolicy.HEIGHT_DP / 2.0).toFloat(),
@@ -376,6 +383,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
                 context.assets.open(path).use { BitmapFactory.decodeStream(it) }
             }.getOrNull()
             post {
+                if (disposed) return@post
                 loadingVehicles.remove(style)
                 if (decoded != null) vehicleBitmaps[style] = decoded
                 invalidate()
@@ -389,6 +397,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
             val directory = if (running) "cursors/ostrich_run" else "cursors/ostrich_idle"
             val decoded = buildList(OSTRICH_FRAME_COUNT) {
                 for (index in 0 until OSTRICH_FRAME_COUNT) {
+                    if (Thread.currentThread().isInterrupted) break
                     val path = "$directory/frame-${index.toString().padStart(3, '0')}.png"
                     val bitmap = runCatching {
                         context.assets.open(path).use(BitmapFactory::decodeStream)
@@ -397,6 +406,7 @@ internal class NativeMapCursorOverlayView(context: Context) : View(context) {
                 }
             }
             post {
+                if (disposed) return@post
                 loadingSequences.remove(running)
                 if (decoded.size == OSTRICH_FRAME_COUNT) ostrichFrames[running] = decoded
                 if (usesOstrich(snapshot)) {

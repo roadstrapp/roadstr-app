@@ -39,9 +39,13 @@ class NativeCompassSensor(
         val accelerometer = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false
         val magnetometer = sensors.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) ?: return false
         if (started) return true
-        started = sensors.registerListener(this, accelerometer, samplingPeriodMicros) &&
-            sensors.registerListener(this, magnetometer, samplingPeriodMicros)
-        return started
+        if (!sensors.registerListener(this, accelerometer, samplingPeriodMicros)) return false
+        try {
+            started = sensors.registerListener(this, magnetometer, samplingPeriodMicros)
+            return started
+        } finally {
+            if (!started) sensors.unregisterListener(this)
+        }
     }
 
     fun stop() {
@@ -54,11 +58,12 @@ class NativeCompassSensor(
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (!started) return
         when (event.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> gravity = event.values.clone()
             Sensor.TYPE_MAGNETIC_FIELD -> {
                 val acceleration = gravity ?: return
-                val azimuth = azimuth(acceleration, event.values)
+                val azimuth = azimuth(acceleration, event.values) ?: return
                 if (!azimuth.isFinite()) return
                 var difference = azimuth - heading
                 while (difference > 180.0) difference -= 360.0
@@ -77,37 +82,46 @@ class NativeCompassSensor(
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
-    /** Degrees clockwise from north; keeps the previous heading when the vectors degenerate. */
-    private fun azimuth(acceleration: FloatArray, magnetic: FloatArray): Double {
-        var gx = -acceleration[0].toDouble()
-        var gy = -acceleration[1].toDouble()
-        var gz = -acceleration[2].toDouble()
-        val gravityNorm = sqrt(gx * gx + gy * gy + gz * gz)
-        if (gravityNorm < MIN_NORM) return heading
-        gx /= gravityNorm
-        gy /= gravityNorm
-        gz /= gravityNorm
+    companion object {
+        /** Degrees clockwise from north; returns null when the vectors degenerate. */
+        internal fun azimuth(acceleration: FloatArray, magnetic: FloatArray): Double? {
+            var gx = -acceleration[0].toDouble()
+            var gy = -acceleration[1].toDouble()
+            var gz = -acceleration[2].toDouble()
+            val gravityNorm = sqrt(gx * gx + gy * gy + gz * gz)
+            if (gravityNorm < MIN_NORM) return null
+            gx /= gravityNorm
+            gy /= gravityNorm
+            gz /= gravityNorm
 
-        val mx = magnetic[0].toDouble()
-        val my = magnetic[1].toDouble()
-        val mz = magnetic[2].toDouble()
-        var ex = gy * mz - gz * my
-        var ey = gz * mx - gx * mz
-        var ez = gx * my - gy * mx
-        val eastNorm = sqrt(ex * ex + ey * ey + ez * ez)
-        if (eastNorm < MIN_NORM) return heading
-        ex /= eastNorm
-        ey /= eastNorm
-        ez /= eastNorm
+            val mx = magnetic[0].toDouble()
+            val my = magnetic[1].toDouble()
+            val mz = magnetic[2].toDouble()
+            var ex = gy * mz - gz * my
+            var ey = gz * mx - gx * mz
+            var ez = gx * my - gy * mx
+            val eastNorm = sqrt(ex * ex + ey * ey + ez * ez)
+            if (eastNorm < MIN_NORM) return null
+            ex /= eastNorm
+            ey /= eastNorm
+            ez /= eastNorm
 
-        val nz = ex * gy - ey * gx
-        var degrees = Math.toDegrees(atan2(-ez, -nz))
-        if (degrees < 0) degrees += 360.0
-        return degrees
-    }
+            val nz = ex * gy - ey * gx
+            val degreesFromNorth = if (ez * ez + nz * nz < MIN_FORWARD_PROJECTION_SQUARED) {
+                // When the display faces up, the horizontal projection of its normal
+                // is too small. Use the top of the device to measure heading instead.
+                val ny = ez * gx - ex * gz
+                atan2(ey, ny)
+            } else {
+                atan2(-ez, -nz)
+            }
+            var degrees = Math.toDegrees(degreesFromNorth)
+            if (degrees < 0) degrees += 360.0
+            return degrees
+        }
 
-    private companion object {
-        const val LOW_PASS_ALPHA = 0.15
-        const val MIN_NORM = 0.1
+        private const val LOW_PASS_ALPHA = 0.15
+        private const val MIN_NORM = 0.1
+        private const val MIN_FORWARD_PROJECTION_SQUARED = 0.1
     }
 }

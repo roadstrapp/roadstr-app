@@ -138,31 +138,14 @@ object NativeMapStyle {
                 }
                 appendJson(sourceId)
                 append(":{")
-                if (installed.artifact.mapFormat == OfflineMapFormat.Raster) {
-                    append("\"type\":\"raster\",")
-                    if (installed.artifact.datasetType == app.roadstr.service.offline.OfflineDatasetType.MbTilesMap) {
-                        append("\"url\":")
-                        appendJson(uri)
-                    } else {
-                        append("\"tiles\":[")
-                        appendJson(uri)
-                        append(']')
-                    }
-                    append(",\"tileSize\":256,\"attribution\":")
-                    appendJson(installed.artifact.attribution)
-                } else {
-                    append("\"type\":\"vector\",")
-                    if (installed.artifact.datasetType == app.roadstr.service.offline.OfflineDatasetType.MbTilesMap) {
-                        append("\"url\":")
-                        appendJson(uri)
-                    } else {
-                        append("\"tiles\":[")
-                        appendJson(uri)
-                        append(']')
-                    }
-                    append(",\"attribution\":")
-                    appendJson(installed.artifact.attribution)
-                }
+                val raster = installed.artifact.mapFormat == OfflineMapFormat.Raster
+                append("\"type\":")
+                appendJson(if (raster) "raster" else "vector")
+                append(",\"url\":")
+                appendJson(uri)
+                if (raster) append(",\"tileSize\":256")
+                append(",\"attribution\":")
+                appendJson(installed.artifact.attribution)
                 append('}')
             }
             append("},\"layers\":[")
@@ -224,7 +207,7 @@ object NativeMapStyle {
         append(",\"line-width\":[\"interpolate\",[\"linear\"],[\"zoom\"],8,0.5,14,3,18,10]}}")
         append(", {\"id\":\"$prefix-primary\",\"type\":\"line\",\"source\":")
         appendJson(sourceId)
-        append(",\"source-layer\":\"streets\",\"filter\":[\"in\",[\"get\",\"kind\"],\"motorway\",\"trunk\",\"primary\",\"secondary\"],\"paint\":{\"line-color\":")
+        append(",\"source-layer\":\"streets\",\"filter\":[\"match\",[\"get\",\"kind\"],[\"motorway\",\"trunk\",\"primary\",\"secondary\"],true,false],\"paint\":{\"line-color\":")
         appendJson(primaryRoad)
         append(",\"line-width\":[\"interpolate\",[\"linear\"],[\"zoom\"],6,0.7,14,4,18,12]}}")
         append(", {\"id\":\"$prefix-boundaries\",\"type\":\"line\",\"source\":")

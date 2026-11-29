@@ -52,7 +52,7 @@ internal class NativeMapTransitRenderer(
         }
         if (style.getLayer(MARKER_LAYER_ID) == null) {
             style.addLayer(
-                CircleLayer(MARKER_LAYER_ID, SOURCE_ID).withProperties(
+                CircleLayer(MARKER_LAYER_ID, SOURCE_ID).withFilter(Expression.has("marker")).withProperties(
                     PropertyFactory.circleColor(Expression.toColor(Expression.get(MARKER_COLOR_PROPERTY))),
                     PropertyFactory.circleRadius(6f),
                     PropertyFactory.circleStrokeColor("#FFFFFFFF"),

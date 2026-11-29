@@ -144,6 +144,14 @@ class NativeMapPolicyTest {
     }
 
     @Test
+    fun `flat phone compass uses the direction of the top of the display`() {
+        val faceUp = floatArrayOf(0f, 0f, 9.81f)
+
+        assertEquals(0.0, NativeCompassSensor.azimuth(faceUp, floatArrayOf(0f, 30f, 45f))!!, 0.01)
+        assertEquals(90.0, NativeCompassSensor.azimuth(faceUp, floatArrayOf(-30f, 0f, 45f))!!, 0.01)
+    }
+
+    @Test
     fun `offline style maps each installed PMTiles archive to a local source`() {
         val style = NativeMapStyle.offlineMapStyle(
             dark = false,
@@ -153,8 +161,10 @@ class NativeMapPolicyTest {
             ),
         )
 
-        assertTrue(style.contains("pmtiles://file:///data/umbria.pmtiles"))
+        assertTrue(style.contains("\"url\":\"pmtiles://file:///data/umbria.pmtiles\""))
+        assertTrue(style.contains("\"url\":\"pmtiles://file:///data/algarve.pmtiles\""))
         assertTrue(style.contains("\"source-layer\":\"streets\""))
+        assertTrue(style.contains("\"filter\":[\"match\",[\"get\",\"kind\"]"))
         assertTrue(style.contains("\"id\":\"offline-raster-1\""))
     }
 

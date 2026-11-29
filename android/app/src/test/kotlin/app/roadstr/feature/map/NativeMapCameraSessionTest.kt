@@ -244,6 +244,22 @@ class NativeMapCameraSessionTest {
     }
 
     @Test
+    fun `follow frames preserve the recenter animation through incoming fixes`() {
+        val session = NativeMapCameraSession()
+        session.configure(true, true, 17.0, 55.0, 2_000.0)
+        session.submitFix(1, point, 0.0, 10.0, 1_000)
+        assertTrue(session.recenter(1_000))
+        val ease = requireNotNull(session.state.value.command)
+
+        session.submitFix(2, NativeMapPoint(point.latitude + 0.0005, point.longitude), 15.0, 10.0, 1_050)
+        assertFalse(session.advanceFrame(1_100))
+        assertEquals(ease, session.state.value.command)
+
+        assertTrue(session.advanceFrame(1_000L + ease.durationMillis))
+        assertEquals(NativeMapCameraMotion.Move, session.state.value.command?.motion)
+    }
+
+    @Test
     fun `north-up ignores the compass`() {
         val session = NativeMapCameraSession()
         session.configure(false, false, 17.0, 40.0, 2_400.0)
@@ -266,7 +282,7 @@ class NativeMapCameraSessionTest {
         // Measured: the padding is exactly what the shell worked out.
         assertTrue(session.setNavigationTopPadding(1_100.0))
         assertFalse(session.setNavigationTopPadding(1_100.0))
-        session.advanceFrame(1_100)
+        session.advanceFrame(1_000L + requireNotNull(session.state.value.command).durationMillis)
         assertEquals(1_100.0, requireNotNull(session.state.value.command).paddingTopPixels, 0.0)
 
         // North-up in navigation keeps the vehicle in the middle, as Flutter does.

@@ -80,6 +80,7 @@ class NativeMapCameraSession {
     private var fix: CameraFix? = null
     private var current: CameraFollowState? = null
     private var lastFrameMillis: Long? = null
+    private var recenterStartedAtMillis: Long? = null
     private var gateClockOriginMillis: Long? = null
     private var commandSequence = 0L
     private var command: NativeMapCameraCommand? = null
@@ -200,6 +201,11 @@ class NativeMapCameraSession {
         require(nowMillis >= 0) { "Camera frame time must be non-negative" }
         val currentFix = fix
         if (!followEnabled || !frameActive || currentFix == null) return false
+        recenterStartedAtMillis?.let { startedAt ->
+            if (nowMillis - startedAt < RECENTER_DURATION_MILLIS) return false
+            recenterStartedAtMillis = null
+            forceNextCommand = true
+        }
         val target = targetFor(currentFix, nowMillis)
         val previous = current
         val next = if (previous == null) {
@@ -244,6 +250,7 @@ class NativeMapCameraSession {
         val target = targetFor(currentFix, nowMillis)
         current = target
         lastFrameMillis = nowMillis
+        recenterStartedAtMillis = nowMillis
         frameGate.reset()
         frameGate.markSent(target, gateTime(nowMillis))
         command = target.toCommand(
@@ -273,6 +280,7 @@ class NativeMapCameraSession {
         )
         current = target
         lastFrameMillis = nowMillis
+        recenterStartedAtMillis = nowMillis
         frameGate.reset()
         frameGate.markSent(target, gateTime(nowMillis))
         command = target.toCommand(
@@ -297,6 +305,7 @@ class NativeMapCameraSession {
             frameActive = false
             current = null
             lastFrameMillis = null
+            recenterStartedAtMillis = null
             frameGate.reset()
             commandSequence += 1
             command = NativeMapCameraCommand(
@@ -333,6 +342,7 @@ class NativeMapCameraSession {
         frameActive = false
         current = null
         lastFrameMillis = null
+        recenterStartedAtMillis = null
         frameGate.reset()
         commandSequence += 1
         command = NativeMapCameraCommand(
@@ -361,6 +371,7 @@ class NativeMapCameraSession {
         frameActive = false
         forceNextCommand = false
         lastFrameMillis = null
+        recenterStartedAtMillis = null
         frameGate.reset()
         publish()
         true

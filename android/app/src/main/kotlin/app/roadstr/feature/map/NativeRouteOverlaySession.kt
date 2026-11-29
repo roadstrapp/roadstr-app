@@ -209,12 +209,21 @@ class NativeRouteOverlaySession(initialAccentArgb: Long) {
             return false
         }
         val updated = currentRoute.copy(restricted = restricted.toList())
+        val runs = NativeMapOverlayPolicy.splitRouteByRestriction(updated.points, updated.restricted)
+        // A later progress update can add a run at the cursor.
+        if (runs.size >= NativeRouteOverlayCompiler.MAX_ROUTE_RUNS) return false
+        val snapshot = currentSnapshot(updated, cursorRestricted)
+        try {
+            NativeRouteOverlayCompiler.validate(snapshot)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
         route = updated
         selectedAlternativeIndex?.let { selected ->
             alternatives = alternatives.toMutableList().also { it[selected] = updated }
         }
         this.cursorRestricted = cursorRestricted
-        publish(currentSnapshot())
+        publish(snapshot)
         true
     }
 
@@ -271,8 +280,11 @@ class NativeRouteOverlaySession(initialAccentArgb: Long) {
         )
     }
 
-    private fun currentSnapshot(): NativeRouteOverlaySnapshot {
-        val currentRoute = route ?: return emptySnapshot()
+    private fun currentSnapshot(
+        prepared: PreparedRoute? = route,
+        cursorRestricted: Boolean = this.cursorRestricted,
+    ): NativeRouteOverlaySnapshot {
+        val currentRoute = prepared ?: return emptySnapshot()
         val selected = selectedAlternativeIndex
         val muted = if (selected == null) {
             emptyList()
@@ -308,12 +320,13 @@ class NativeRouteOverlaySession(initialAccentArgb: Long) {
         require(points.size <= MAX_SESSION_ROUTE_POINTS) {
             "Route has too many overlay points"
         }
-        // Reuse the compiler's coordinate/ARGB/line/run guards before
-        // retaining route data. This prevents a pathological classification
-        // sequence from reaching the renderer as thousands of tiny runs.
-        NativeRouteOverlayCompiler.compile(
+        val runs = NativeMapOverlayPolicy.splitRouteByRestriction(points, restricted)
+        require(runs.size < NativeRouteOverlayCompiler.MAX_ROUTE_RUNS) {
+            "Route has too many classified runs"
+        }
+        NativeRouteOverlayCompiler.validate(
             NativeRouteOverlaySnapshot(
-                activeRuns = NativeMapOverlayPolicy.splitRouteByRestriction(points, restricted),
+                activeRuns = runs,
                 completedPoints = emptyList(),
                 accentArgb = accentArgb,
             ),

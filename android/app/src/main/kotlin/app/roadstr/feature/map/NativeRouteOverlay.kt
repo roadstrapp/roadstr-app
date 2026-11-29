@@ -47,6 +47,21 @@ object NativeRouteOverlayCompiler {
         "{\"type\":\"FeatureCollection\",\"features\":[]}"
 
     fun compile(snapshot: NativeRouteOverlaySnapshot): NativeRouteOverlayPayload {
+        val pointCount = validate(snapshot)
+        return NativeRouteOverlayPayload(
+            activeGeoJson = featureCollection(snapshot.activeRuns),
+            completedGeoJson = completedFeatureCollection(snapshot.completedPoints),
+            alternativesGeoJson = alternativesFeatureCollection(snapshot.alternativeRoutes),
+            trafficGeoJson = lineFeatureCollection(snapshot.trafficSegments),
+            activeFeatureCount = snapshot.activeRuns.size,
+            alternativeFeatureCount = snapshot.alternativeRoutes.size,
+            trafficFeatureCount = snapshot.trafficSegments.size,
+            pointCount = pointCount,
+            accentArgb = snapshot.accentArgb,
+        )
+    }
+
+    internal fun validate(snapshot: NativeRouteOverlaySnapshot): Int {
         require(snapshot.accentArgb in 0L..0xFFFF_FFFFL) {
             "Route accent must be a 32-bit ARGB value"
         }
@@ -86,17 +101,7 @@ object NativeRouteOverlayCompiler {
         snapshot.alternativeRoutes.forEach { route -> route.forEach(::requireValidPoint) }
         snapshot.trafficSegments.forEach { segment -> segment.forEach(::requireValidPoint) }
 
-        return NativeRouteOverlayPayload(
-            activeGeoJson = featureCollection(snapshot.activeRuns),
-            completedGeoJson = completedFeatureCollection(snapshot.completedPoints),
-            alternativesGeoJson = alternativesFeatureCollection(snapshot.alternativeRoutes),
-            trafficGeoJson = lineFeatureCollection(snapshot.trafficSegments),
-            activeFeatureCount = snapshot.activeRuns.size,
-            alternativeFeatureCount = snapshot.alternativeRoutes.size,
-            trafficFeatureCount = snapshot.trafficSegments.size,
-            pointCount = pointCount.toInt(),
-            accentArgb = snapshot.accentArgb,
-        )
+        return pointCount.toInt()
     }
 
     private fun featureCollection(runs: List<NativeRouteRun>): String {

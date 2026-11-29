@@ -23,10 +23,11 @@ class NativeMapCursorSessionTest {
     fun `new positions publish while stale sequences are ignored`() {
         val session = NativeMapCursorSession()
 
-        assertTrue(session.submitPosition(1, point))
-        assertFalse(session.submitPosition(1, NativeMapPoint(46.0, 10.0)))
+        assertTrue(session.submitPosition(1, point, headingDegrees = 86.0))
+        assertFalse(session.submitPosition(1, NativeMapPoint(46.0, 10.0), headingDegrees = 90.0))
         assertFalse(session.submitPosition(0, NativeMapPoint(47.0, 11.0)))
         assertEquals(point, session.state.value.point)
+        assertEquals(86.0, session.state.value.headingDegrees!!, 0.0)
     }
 
     @Test

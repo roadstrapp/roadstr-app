@@ -24,6 +24,7 @@ data class NativeMapCursorSnapshot(
     val style: NativeMapCursorStyle = NativeMapCursorStyle.Arrow,
     val walkingMode: Boolean = false,
     val speedKilometresPerHour: Double = 0.0,
+    val headingDegrees: Double? = null,
 )
 
 /** Value-only, revision-safe boundary for the future native location cursor. */
@@ -43,11 +44,16 @@ class NativeMapCursorSession(
 
     val state: StateFlow<NativeMapCursorSnapshot> = _state.asStateFlow()
 
-    fun submitPosition(sequence: Long, point: NativeMapPoint): Boolean = synchronized(lock) {
+    fun submitPosition(
+        sequence: Long,
+        point: NativeMapPoint,
+        headingDegrees: Double? = null,
+    ): Boolean = synchronized(lock) {
         require(sequence >= 0) { "Cursor sequence must be non-negative" }
         requireValidPoint(point)
+        require(headingDegrees == null || headingDegrees.isFinite()) { "Cursor heading must be finite" }
         if (sequence <= _state.value.sequence) return false
-        _state.value = _state.value.copy(sequence = sequence, point = point)
+        _state.value = _state.value.copy(sequence = sequence, point = point, headingDegrees = headingDegrees)
         true
     }
 

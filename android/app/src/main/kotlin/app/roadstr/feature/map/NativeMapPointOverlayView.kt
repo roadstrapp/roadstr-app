@@ -42,6 +42,7 @@ internal class NativeMapPointOverlayView(context: Context) : View(context) {
     }
     private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val iconCache = mutableMapOf<Int, Bitmap>()
+    private val gradients = mutableMapOf<NativeMapPointOverlayKind, LinearGradient>()
 
     init {
         isClickable = false
@@ -124,16 +125,21 @@ internal class NativeMapPointOverlayView(context: Context) : View(context) {
         outerPaint.shader = null
         outerPaint.color = Color.argb(glowAlpha, Color.red(accent), Color.green(accent), Color.blue(accent))
         canvas.drawCircle(centerX, centerY + 2f * density, radius + if (kind.emphasized) density else 0f, outerPaint)
-        outerPaint.shader = LinearGradient(
-            centerX - radius,
-            centerY - radius,
-            centerX + radius,
-            centerY + radius,
-            withAlpha(accent, if (kind.emphasized) 245 else 199),
-            withAlpha(accent, if (kind.emphasized) 173 else 107),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawCircle(centerX, centerY, radius, outerPaint)
+        outerPaint.shader = gradients.getOrPut(kind) {
+            LinearGradient(
+                -radius,
+                -radius,
+                radius,
+                radius,
+                withAlpha(accent, if (kind.emphasized) 245 else 199),
+                withAlpha(accent, if (kind.emphasized) 173 else 107),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.save()
+        canvas.translate(centerX, centerY)
+        canvas.drawCircle(0f, 0f, radius, outerPaint)
+        canvas.restore()
         outerPaint.shader = null
         canvas.drawCircle(centerX, centerY, radius, borderPaint)
 
