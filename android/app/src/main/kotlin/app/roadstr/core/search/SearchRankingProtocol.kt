@@ -3,6 +3,7 @@ package app.roadstr.core.search
 import app.roadstr.core.network.SearchResponsePoint
 import app.roadstr.core.network.SearchResult
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -235,7 +236,14 @@ object SearchRankingProtocol {
                     (cos2SigmaM + c * cosSigma * (-1 + 2 * cos2SigmaM * cos2SigmaM)))
             if (abs(lambda - previousLambda) <= 1e-12) break
         } while (--iterations > 0)
-        if (iterations == 0) error("Distance calculation failed to converge")
+        if (iterations == 0) {
+            val latitudeTerm = sin((latitude2 - latitude1) / 2)
+            val longitudeTerm = sin(longitudeDelta / 2)
+            val haversine = latitudeTerm * latitudeTerm +
+                cos(latitude1) * cos(latitude2) * longitudeTerm * longitudeTerm
+            val meters = 2 * 6_371_008.8 * asin(sqrt(haversine.coerceIn(0.0, 1.0)))
+            return floor(meters + 0.5)
+        }
         val uSquared = cosSqAlpha *
             (equatorRadius * equatorRadius - polarRadius * polarRadius) /
             (polarRadius * polarRadius)

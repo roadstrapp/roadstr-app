@@ -21,13 +21,14 @@ object HostMatching {
     /** Site builders that give each business a subdomain: the whole host is the identity. */
     private val subdomainHosts = setOf(
         "wixsite.com", "business.site", "blogspot.com", "wordpress.com", "weebly.com",
-        "squarespace.com", "linktr.ee", "carrd.co", "github.io", "godaddysites.com",
+        "squarespace.com", "carrd.co", "github.io", "godaddysites.com",
         "jimdosite.com", "webnode.com", "webflow.io", "netlify.app", "vercel.app",
-        "myshopify.com", "tumblr.com", "medium.com", "notion.site", "sites.google.com",
+        "myshopify.com", "tumblr.com", "notion.site", "sites.google.com",
     )
 
     /** Second-level labels that sit under a country code: `co.uk`, `com.au`, `or.jp`. */
     private val secondLevel = setOf("co", "com", "org", "net", "ac", "gov", "edu", "ne", "or", "go", "ltd", "plc")
+    private val pathBasedHosts = setOf("linktr.ee", "medium.com")
     private val strippedPrefixes = listOf("www.", "m.", "mobile.", "amp.")
 
     /** The host without a leading `www.`, lowercased, or null for an address that is not a name. */
@@ -56,7 +57,7 @@ object HostMatching {
     fun isAggregator(host: String): Boolean {
         val registrable = registrableDomain(host) ?: return false
         val label = registrable.substringBefore('.')
-        return label in aggregatorLabels
+        return label in aggregatorLabels || registrable in pathBasedHosts
     }
 
     /**

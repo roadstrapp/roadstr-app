@@ -21,15 +21,21 @@ object OverpassPlaceParser {
         } catch (_: RuntimeException) {
             return emptyList()
         }
-        return elements.mapNotNull { place(it, origin, languageCode) }
+        return parse(elements, origin, languageCode)
     }
+
+    internal fun parse(
+        elements: List<Map<String, Any?>>,
+        origin: GeoPoint?,
+        languageCode: String,
+    ): List<RoadstrPlace> = elements.mapNotNull { place(it, origin, languageCode) }
 
     private fun place(element: Map<String, Any?>, origin: GeoPoint?, languageCode: String): RoadstrPlace? {
         val osm = osmRef(element) ?: return null
         val position = position(element) ?: return null
         val rawTags = element["tags"] as? Map<*, *> ?: return null
-        val tags = PlaceTagPolicy.filter(rawTags)
         val language = languageCode.lowercase(Locale.ROOT)
+        val tags = PlaceTagPolicy.filter(rawTags, language)
         val name = tags["name:$language"] ?: tags["name"] ?: tags["brand"] ?: tags["operator"] ?: ""
         val category = PlaceCatalog.categorize(tags)
         if (name.isEmpty() && category !in unnamedOk) return null

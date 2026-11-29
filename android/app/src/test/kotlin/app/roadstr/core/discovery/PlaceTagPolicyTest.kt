@@ -48,7 +48,12 @@ class PlaceTagPolicyTest {
     @Test
     fun `the number of tags is capped`() {
         val many = (1..200).associate { "name:l$it" to "v$it" }
-        assertEquals(PlaceTagPolicy.MAX_TAGS, PlaceTagPolicy.filter(many).size)
+        val tags = many + mapOf("name:it" to "Roma", "opening_hours" to "24/7", "amenity" to "cafe")
+        val kept = PlaceTagPolicy.filter(tags, language = "it")
+        assertEquals(PlaceTagPolicy.MAX_LOCALIZED_NAMES + 2, kept.size)
+        assertEquals("Roma", kept["name:it"])
+        assertEquals("24/7", kept["opening_hours"])
+        assertEquals("cafe", kept["amenity"])
         assertTrue(PlaceTagPolicy.keeps("name:de"))
         assertFalse(PlaceTagPolicy.keeps("source"))
     }

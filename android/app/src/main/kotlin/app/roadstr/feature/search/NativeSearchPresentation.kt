@@ -92,6 +92,7 @@ enum class NativeSearchUiStatus {
     Loading,
     Results,
     EmptyNearby,
+    EmptyResults,
     Unavailable,
 }
 
@@ -261,6 +262,7 @@ class NativeSearchSession(initialImperial: Boolean = false) {
     private val _state = MutableStateFlow(NativeSearchUiSnapshot.hidden())
     private var revision = NativeSearchUiSnapshot.NO_SEARCH_REVISION
     private var imperial = initialImperial
+    private var nearbyAvailable = false
     private var rawResults = emptyList<SearchResult>()
     private var rawFavorites = emptyList<NativeSearchFavorite>()
     private var rawHistory = emptyList<SearchHistoryEntry>()
@@ -279,12 +281,12 @@ class NativeSearchSession(initialImperial: Boolean = false) {
         rawResults = emptyList()
         rawFavorites = favorites.take(NativeSearchPresenter.MAX_FAVORITES)
         rawHistory = history.take(SearchHistoryProtocol.MAX_STORED_ITEMS)
+        nearbyAvailable = nearbyEnabled
         publish(
             status = NativeSearchUiStatus.Browsing,
             query = "",
             selectedNearby = null,
             selectedExplore = null,
-            nearbyEnabled = nearbyEnabled,
         )
         true
     }
@@ -304,7 +306,6 @@ class NativeSearchSession(initialImperial: Boolean = false) {
             query = normalized,
             selectedNearby = null,
             selectedExplore = null,
-            nearbyEnabled = _state.value.nearbyEnabled,
         )
         true
     }
@@ -321,7 +322,6 @@ class NativeSearchSession(initialImperial: Boolean = false) {
             query = query.trimStart().take(SearchRankingProtocol.MAX_QUERY_LENGTH),
             selectedNearby = null,
             selectedExplore = null,
-            nearbyEnabled = _state.value.nearbyEnabled,
         )
         true
     }
@@ -329,7 +329,7 @@ class NativeSearchSession(initialImperial: Boolean = false) {
     fun beginNearby(revision: Long, category: NativeSearchNearbyCategory): Boolean =
         synchronized(lock) {
             require(revision >= 0) { "Search revision must be non-negative" }
-            if (revision <= this.revision || !_state.value.nearbyEnabled) return false
+            if (revision <= this.revision || !nearbyAvailable) return false
             this.revision = revision
             rawResults = emptyList()
             publish(
@@ -337,7 +337,6 @@ class NativeSearchSession(initialImperial: Boolean = false) {
                 query = "",
                 selectedNearby = category,
                 selectedExplore = null,
-                nearbyEnabled = true,
             )
             true
         }
@@ -352,7 +351,6 @@ class NativeSearchSession(initialImperial: Boolean = false) {
             query = "",
             selectedNearby = null,
             selectedExplore = category,
-            nearbyEnabled = false,
         )
         true
     }
@@ -379,7 +377,7 @@ class NativeSearchSession(initialImperial: Boolean = false) {
             status = when {
                 projected.isNotEmpty() -> NativeSearchUiStatus.Results
                 current.selectedNearby != null || current.selectedExplore != null -> NativeSearchUiStatus.EmptyNearby
-                else -> NativeSearchUiStatus.Browsing
+                else -> NativeSearchUiStatus.EmptyResults
             },
             results = projected,
             notice = notice,
@@ -449,6 +447,7 @@ class NativeSearchSession(initialImperial: Boolean = false) {
         rawResults = emptyList()
         rawFavorites = emptyList()
         rawHistory = emptyList()
+        nearbyAvailable = false
         _state.value = NativeSearchUiSnapshot.hidden().copy(revision = revision)
         true
     }
@@ -461,7 +460,6 @@ class NativeSearchSession(initialImperial: Boolean = false) {
         query: String,
         selectedNearby: NativeSearchNearbyCategory?,
         selectedExplore: ExploreCategory? = null,
-        nearbyEnabled: Boolean,
     ) {
         _state.value = NativeSearchUiSnapshot(
             revision = revision,
@@ -472,7 +470,7 @@ class NativeSearchSession(initialImperial: Boolean = false) {
             history = NativeSearchPresenter.history(rawHistory),
             selectedNearby = selectedNearby,
             selectedExplore = selectedExplore,
-            nearbyEnabled = nearbyEnabled,
+            nearbyEnabled = nearbyAvailable && selectedExplore == null,
         )
     }
 }

@@ -89,7 +89,7 @@ class NativeOverpassClient(
         if (response.statusCode != 200) throw NativeOverpassException(response.statusCode)
         val answer = SearchResponseProtocol.parseOverpassAnswer(response.bodyUtf8)
         if (answer.remark != null) throw IOException("Overpass query did not complete")
-        return answer.elements
+        return answer.elements.orEmpty()
     }
 
     /**

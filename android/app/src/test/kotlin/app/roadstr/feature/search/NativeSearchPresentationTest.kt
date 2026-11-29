@@ -182,7 +182,7 @@ class NativeSearchPresentationTest {
     }
 
     @Test
-    fun `empty nearby is announced while an empty typed search stays silent`() {
+    fun `empty nearby and typed searches have their own states`() {
         val session = NativeSearchSession()
         assertTrue(session.show(1, nearbyEnabled = true))
         assertTrue(session.beginNearby(2, NativeSearchNearbyCategory.Parking))
@@ -191,8 +191,32 @@ class NativeSearchPresentationTest {
 
         assertTrue(session.beginQuery(3, "nothing"))
         assertTrue(session.submitResults(3, emptyList()))
-        assertEquals(NativeSearchUiStatus.Browsing, session.state.value.status)
+        assertEquals(NativeSearchUiStatus.EmptyResults, session.state.value.status)
         assertEquals("nothing", session.state.value.query)
+    }
+
+    @Test
+    fun `typing after Explore restores nearby availability`() {
+        val session = NativeSearchSession()
+        assertTrue(session.show(1, nearbyEnabled = true))
+        assertTrue(session.beginExplore(2, ExploreCategory.ALL))
+        assertFalse(session.state.value.nearbyEnabled)
+
+        assertTrue(session.updateQuery(3, ""))
+        assertTrue(session.state.value.nearbyEnabled)
+        assertTrue(session.beginNearby(4, NativeSearchNearbyCategory.Parking))
+    }
+
+    @Test
+    fun `an antipodal result can still be ranked by distance`() {
+        val near = SearchResponsePoint(0.0, 0.0)
+        val far = result(point = SearchResponsePoint(0.0, 179.9))
+        val local = result(point = SearchResponsePoint(0.0, 0.1))
+
+        assertEquals(
+            listOf(local, far),
+            app.roadstr.core.search.SearchRankingProtocol.rankResults("Cafe", listOf(far, local), near),
+        )
     }
 
     @Test

@@ -128,9 +128,13 @@ class PlaceEntityResolver(
             val guess = WebTitleNames.guess(row.result.title) ?: return@map row
             if (!tried.add(TextNormalizer.normalize(guess))) return@map row
             used += 1
-            val found = candidates(finder, guess, context)
-            val best = found.mapNotNull { accept(row.result, it, context) }.maxByOrNull { it.confidence }
-            if (best == null || best.confidence < Confidence.CANDIDATE_THRESHOLD) row else row.copy(match = best)
+            val found = KnownPlaces(candidates(finder, guess, context).distinctBy { it.id })
+            val ranked = found.places.mapNotNull { accept(row.result, it, found, context) }
+                .sortedByDescending { it.confidence }
+            val best = ranked.firstOrNull()
+            if (best == null || best.confidence < Confidence.CANDIDATE_THRESHOLD ||
+                best.confidence == ranked.getOrNull(1)?.confidence
+            ) row else row.copy(match = best)
         }
     }
 
@@ -144,21 +148,30 @@ class PlaceEntityResolver(
         }
 
     /** A looked-up place counts only if it is close in name and place, and agrees on category or website. */
-    private fun accept(result: WebResult, place: RoadstrPlace, context: ResolveContext): WebPlaceMatch? {
+    private fun accept(
+        result: WebResult,
+        place: RoadstrPlace,
+        index: KnownPlaces,
+        context: ResolveContext,
+    ): WebPlaceMatch? {
         val similarity = WebTitleNames.similarity(result.title, place.name)
         if (similarity < LOOKUP_NAME_THRESHOLD) return null
         val reach = if (context.radiusMeters > 0) context.radiusMeters else DEFAULT_REACH_METERS
         if (distance(place, context) > reach) return null
-        val hostAgrees = place.website?.host?.let { HostMatching.sameSite(it, result.host) } == true
+        val host = hostEvidence(result.host, place, index)
+        val uniqueHost = host?.weight == EvidenceKind.WEBSITE_HOST.weight
         val categoryAgrees = place.category != null && place.category in context.categories
-        if (!hostAgrees && !categoryAgrees) return null
-        val evidence = arrayListOf(Evidence(EvidenceKind.NAME_LOCALITY))
-        if (hostAgrees) evidence += Evidence(EvidenceKind.WEBSITE_HOST)
-        if (categoryAgrees) evidence += Evidence(EvidenceKind.CATEGORY)
+        if (host == null && !categoryAgrees) return null
         val text = "${result.title} ${result.snippet}"
-        if (TextEvidence.phoneIn(place.phone, text)) evidence += Evidence(EvidenceKind.PHONE)
-        if (TextEvidence.addressIn(place.tags, text)) evidence += Evidence(EvidenceKind.ADDRESS_EXACT)
-        return match(place, evidence, hostAgrees, isNew = true)
+        val phoneAgrees = TextEvidence.phoneIn(place.phone, text)
+        val addressAgrees = TextEvidence.addressIn(place.tags, text)
+        if (index.placesNamed(place.name) > 1 && !uniqueHost && !phoneAgrees && !addressAgrees) return null
+        val evidence = arrayListOf(Evidence(EvidenceKind.NAME_LOCALITY))
+        host?.let(evidence::add)
+        if (categoryAgrees) evidence += Evidence(EvidenceKind.CATEGORY)
+        if (phoneAgrees) evidence += Evidence(EvidenceKind.PHONE)
+        if (addressAgrees) evidence += Evidence(EvidenceKind.ADDRESS_EXACT)
+        return match(place, evidence, host != null, isNew = true)
     }
 
     private fun match(

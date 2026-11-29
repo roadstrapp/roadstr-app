@@ -8,6 +8,12 @@ import org.junit.Test
 
 class HostMatchingTest {
     @Test
+    fun `path-based publishing hosts do not identify a business`() {
+        assertNull(HostMatching.siteKey("linktr.ee"))
+        assertNull(HostMatching.siteKey("medium.com"))
+    }
+
+    @Test
     fun `www and mobile prefixes and case do not matter`() {
         assertEquals("example.com", HostMatching.cleanHost("WWW.Example.COM."))
         assertEquals("example.com", HostMatching.cleanHost("m.example.com"))

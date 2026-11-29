@@ -68,7 +68,7 @@ object AreaGeocoding {
         val threshold = if (strict) STRICT_SIMILARITY else RELAXED_SIMILARITY
         return areas
             .filter { isSettlement(it) }
-            .map { it to similarity(it, typed) }
+            .map { it to similarity(it, typed, allowContainment = !strict) }
             .filter { (_, score) -> score >= threshold }
             .maxByOrNull { (area, score) -> score + IMPORTANCE_WEIGHT * area.importance }
             ?.first
@@ -139,9 +139,9 @@ object AreaGeocoding {
     private fun isSettlement(area: GeocodedArea): Boolean =
         area.category in setOf("boundary", "place") && area.type in settlementTypes
 
-    private fun similarity(area: GeocodedArea, typed: String): Double {
+    private fun similarity(area: GeocodedArea, typed: String, allowContainment: Boolean = true): Double {
         val candidates = area.names + area.displayName.substringBefore(',')
-        return TextSimilarity.best(typed, candidates)
+        return TextSimilarity.best(typed, candidates, allowContainment)
     }
 
     private fun area(row: Map<*, *>): GeocodedArea? {

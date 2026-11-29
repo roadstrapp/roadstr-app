@@ -202,6 +202,20 @@ class PlaceEntityResolverTest {
     }
 
     @Test
+    fun `a lookup leaves branches with a shared name and host unlinked`() {
+        val branch = place(100, found.name, website = "https://www.osteriablu.it")
+        val finder = Finder { listOf(found, branch) }
+
+        val row = resolve(
+            listOf(result(1, "Osteria Blu - Menu", "https://osteriablu.it")),
+            emptyList(),
+            finder,
+        ).single()
+
+        assertEquals(MatchClass.WEB_ONLY, row.matchClass)
+    }
+
+    @Test
     fun `a looked up place that only agrees on category is a candidate`() {
         val finder = Finder { listOf(found.copy(website = null)) }
         val row = resolve(listOf(result(1, "Osteria Blu - Menu", "https://blog.example.org/blu")), emptyList(), finder).single()

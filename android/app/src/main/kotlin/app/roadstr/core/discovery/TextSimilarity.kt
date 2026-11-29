@@ -5,19 +5,21 @@ import kotlin.math.min
 
 /** Script-agnostic closeness of two names, from 0 (unrelated) to 1 (same after folding). */
 object TextSimilarity {
-    fun score(first: String, second: String): Double {
+    fun score(first: String, second: String, allowContainment: Boolean = true): Double {
         val a = TextNormalizer.normalize(first)
         val b = TextNormalizer.normalize(second)
         if (a.isEmpty() || b.isEmpty()) return 0.0
         if (a == b) return 1.0
-        if (containsWords(a, b) || containsWords(b, a)) return CONTAINED
+        if (containsWords(a, b) || containsWords(b, a)) {
+            return if (allowContainment) CONTAINED else LOOSE_CONTAINMENT
+        }
         val longest = max(a.length, b.length)
         return 1.0 - editDistance(a, b).toDouble() / longest
     }
 
     /** The best score of [text] against any of [candidates]. */
-    fun best(text: String, candidates: Collection<String>): Double =
-        candidates.maxOfOrNull { score(text, it) } ?: 0.0
+    fun best(text: String, candidates: Collection<String>, allowContainment: Boolean = true): Double =
+        candidates.maxOfOrNull { score(text, it, allowContainment) } ?: 0.0
 
     private fun containsWords(outer: String, inner: String): Boolean =
         " $outer ".contains(" $inner ")
@@ -39,4 +41,5 @@ object TextSimilarity {
     }
 
     private const val CONTAINED = 0.9
+    private const val LOOSE_CONTAINMENT = 0.8
 }

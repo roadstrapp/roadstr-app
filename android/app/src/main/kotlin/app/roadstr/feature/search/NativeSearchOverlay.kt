@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -145,10 +145,7 @@ fun NativeSearchOverlay(
                             ),
                         )
                     }
-                    items(
-                        items = snapshot.favorites,
-                        key = { "favorite:${it.position.latitude}:${it.position.longitude}:${it.label}" },
-                    ) { favorite ->
+                    itemsIndexed(items = snapshot.favorites, key = { index, _ -> "favorite:$index" }) { _, favorite ->
                         SearchRow(
                             symbol = "♥",
                             title = favorite.label,
@@ -165,11 +162,9 @@ fun NativeSearchOverlay(
 
                 if (snapshot.status == NativeSearchUiStatus.Loading) {
                     item(key = "loading") { SearchLoadingState() }
-                } else if (snapshot.status == NativeSearchUiStatus.Results) {
-                    items(
-                        items = snapshot.results,
-                        key = { "result:${it.position.latitude}:${it.position.longitude}:${it.title}" },
-                    ) { result ->
+                }
+                if (snapshot.results.isNotEmpty()) {
+                    itemsIndexed(items = snapshot.results, key = { index, _ -> "result:$index" }) { _, result ->
                         SearchRow(
                             symbol = result.emoji,
                             title = result.title,
@@ -179,7 +174,9 @@ fun NativeSearchOverlay(
                         )
                     }
                 } else if (snapshot.status == NativeSearchUiStatus.EmptyNearby) {
-                    item(key = "empty-nearby") { SearchEmptyNearbyState() }
+                    item(key = "empty-nearby") { SearchEmptyState(R.string.native_search_nearby_empty) }
+                } else if (snapshot.status == NativeSearchUiStatus.EmptyResults) {
+                    item(key = "empty-results") { SearchEmptyState(R.string.native_search_no_results) }
                 }
 
                 webItems(snapshot.web, onSearchWeb, onConfirmWeb, onDeclineWeb, onOpenWebResult, onOpenWebPlace)
@@ -188,10 +185,7 @@ fun NativeSearchOverlay(
                     item(key = "history-heading") {
                         HistoryHeading(onClearHistory)
                     }
-                    items(
-                        items = snapshot.history,
-                        key = { "history:${it.position.latitude}:${it.position.longitude}:${it.fullLabel}" },
-                    ) { history ->
+                    itemsIndexed(items = snapshot.history, key = { index, _ -> "history:$index" }) { _, history ->
                         SearchRow(
                             symbol = "⌖",
                             title = history.title,
@@ -499,7 +493,7 @@ private fun LazyListScope.webItems(
                 )
             }
             if (web.rows.isEmpty()) item(key = "web-empty") { WebTextRow(R.string.native_search_web_empty) }
-            items(items = web.rows, key = { "web:${it.url}" }) { row ->
+            itemsIndexed(items = web.rows, key = { index, _ -> "web-result:$index" }) { _, row ->
                 Column {
                     SearchRow(
                         symbol = "🌐",
@@ -645,7 +639,7 @@ private fun NativeSearchNotice.textResource(): Int = when (this) {
 }
 
 @Composable
-private fun SearchEmptyNearbyState() {
+private fun SearchEmptyState(@StringRes message: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -656,7 +650,7 @@ private fun SearchEmptyNearbyState() {
         Text("⌕", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.width(10.dp))
         Text(
-            text = androidx.compose.ui.res.stringResource(R.string.native_search_nearby_empty),
+            text = androidx.compose.ui.res.stringResource(message),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )

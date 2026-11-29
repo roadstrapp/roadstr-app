@@ -32,4 +32,5 @@
     <string name="native_explore_health">Health</string>
     <string name="native_explore_sport">Sport &amp; leisure</string>
     <string name="native_explore_lodging">Lodging</string>
+    <string name="native_search_no_results">No results found</string>
 </resources>

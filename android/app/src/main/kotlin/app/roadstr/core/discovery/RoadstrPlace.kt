@@ -64,6 +64,7 @@ data class RoadstrPlace(
 /** Which OSM tags a place keeps, and how much of each. */
 object PlaceTagPolicy {
     const val MAX_TAGS = 48
+    internal const val MAX_LOCALIZED_NAMES = 12
     const val MAX_VALUE_CHARS = 160
 
     private val exact = setOf(
@@ -92,12 +93,25 @@ object PlaceTagPolicy {
         return clean.ifEmpty { null }
     }
 
-    fun filter(tags: Map<*, *>): Map<String, String> {
+    fun filter(tags: Map<*, *>, language: String? = null): Map<String, String> {
         val kept = LinkedHashMap<String, String>()
-        for ((key, value) in tags) {
-            if (kept.size >= MAX_TAGS) break
-            if (key !is String || value !is String || !keeps(key)) continue
+        for (key in exact) {
+            val value = tags[key] as? String ?: continue
             clamp(value)?.let { kept[key] = it }
+        }
+        val localizedKey = language?.let { "name:$it" }
+        if (localizedKey != null) {
+            (tags[localizedKey] as? String)?.let(::clamp)?.let { kept[localizedKey] = it }
+        }
+        var localizedNames = if (localizedKey != null && localizedKey in kept) 1 else 0
+        for ((key, raw) in tags) {
+            if (kept.size >= MAX_TAGS) break
+            if (key !is String || raw !is String || key in exact || key == localizedKey || !keeps(key)) continue
+            val localized = key.startsWith("name:")
+            if (localized && localizedNames >= MAX_LOCALIZED_NAMES) continue
+            val value = clamp(raw) ?: continue
+            kept[key] = value
+            if (localized) localizedNames++
         }
         return kept
     }

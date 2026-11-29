@@ -153,6 +153,37 @@ class NativeDiscoveryServiceTest {
     }
 
     @Test
+    fun `failed widening keeps the local result and does not announce success`() = runBlocking {
+        var requests = 0
+        val transport = FakeTransport {
+            if (requests++ == 0) ok(elements(node(1, 45.0, "Only"))) else status(503)
+        }
+
+        val outcome = found(service(transport).discover(request("restaurant near me")))
+
+        assertEquals(listOf("Only"), outcome.places.map { it.place.name })
+        assertFalse(DiscoveryNotice.WIDENED in outcome.notices)
+        assertEquals(5_000, (outcome.area as SearchArea.Circle).radiusMeters)
+    }
+
+    @Test
+    fun `malformed HTTP 200 answers are retried and only a valid reply is cached`() = runBlocking {
+        val transport = FakeTransport { call ->
+            if (call.uri.startsWith("https://m1")) {
+                ok("""{"message":"busy"}""")
+            } else {
+                ok(elements(node(1, 45.0, "First"), node(2, 45.01, "Second"), node(3, 45.02, "Third")))
+            }
+        }
+        val subject = service(transport)
+        val query = request("restaurant near me")
+
+        assertEquals(3, found(subject.discover(query)).places.size)
+        assertEquals(3, found(subject.discover(query)).places.size)
+        assertEquals(2, transport.overpass.size)
+    }
+
+    @Test
     fun `a sparse tag is said out loud`() = runBlocking {
         val transport = FakeTransport { ok(elements(node(1, 45.001, "Vegan Spot", ",\"diet:vegan\":\"only\""))) }
         val outcome = found(service(transport).discover(request("vegan restaurant near me")))
@@ -315,7 +346,7 @@ class NativeDiscoveryServiceTest {
         assertTrue(corridor.points.size <= SearchArea.MAX_CORRIDOR_VERTICES)
         val body = java.net.URLDecoder.decode(transport.overpass.single().body!!.removePrefix("data="), "UTF-8")
         assertTrue(body, body.contains("(around:1000,45.000000,9.000000,"))
-        assertTrue(body, body.endsWith(");out tags center 80;"))
+        assertTrue(body, body.endsWith(");out tags center 160;"))
         assertEquals(listOf("Near", "Far", "Farther"), outcome.places.map { it.place.name })
         assertTrue(outcome.places.first().place.distanceMeters!! < outcome.places.last().place.distanceMeters!!)
     }

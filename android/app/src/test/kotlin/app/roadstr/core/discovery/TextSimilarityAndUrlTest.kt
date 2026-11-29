@@ -15,6 +15,7 @@ class TextSimilarityAndUrlTest {
     @Test
     fun `a name inside another scores high, unrelated names low`() {
         assertEquals(0.9, TextSimilarity.score("Firenze", "Firenze Centro"), 0.0)
+        assertTrue(TextSimilarity.score("Firenze", "Firenze Centro", allowContainment = false) < 0.85)
         assertTrue(TextSimilarity.score("Roma", "Milano") < 0.5)
         assertEquals(0.0, TextSimilarity.score("", "x"), 0.0)
     }

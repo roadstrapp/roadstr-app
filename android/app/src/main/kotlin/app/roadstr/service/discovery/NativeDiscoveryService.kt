@@ -21,15 +21,16 @@ import app.roadstr.core.discovery.TextNormalizer
 import app.roadstr.core.geo.GeoPoint
 import app.roadstr.core.network.NetworkResponseLimit
 import app.roadstr.core.network.SearchProviderProtocol
+import app.roadstr.core.network.SearchResponseProtocol
 import app.roadstr.service.network.NativeHttpRequestLimits
 import app.roadstr.service.network.NativeSearchHttpTransport
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.floor
 
 /**
- * Answers "vegan restaurants in Florence" style searches from OpenStreetMap: at most
- * one Nominatim lookup for the place, one Overpass query, and one widening. Failures become
- * explicit unavailable outcomes so the UI never disguises them as empty data.
+ * Resolves the search area with Nominatim and fetches matching OpenStreetMap places from
+ * Overpass. Optional follow-up queries can widen the search while retaining earlier results.
  */
 class NativeDiscoveryService(
     private val transport: NativeSearchHttpTransport,
@@ -37,7 +38,7 @@ class NativeDiscoveryService(
     private val overpassMirrors: List<String> = SearchProviderProtocol.overpassMirrors,
     private val nominatimPacer: HostPacer = HostPacer(NOMINATIM_SPACING_MILLIS),
     private val areaCache: TtlCache<String, List<GeocodedArea>> = TtlCache(32, AREA_TTL_MILLIS),
-    private val overpassCache: TtlCache<String, String> = TtlCache(16, OVERPASS_TTL_MILLIS),
+    private val overpassCache: TtlCache<String, List<Map<String, Any?>>> = TtlCache(16, OVERPASS_TTL_MILLIS),
 ) : PlaceDiscovery {
     private val preferredMirror = AtomicInteger(0)
 
@@ -71,9 +72,9 @@ class NativeDiscoveryService(
         val exactLocal = fetch(request, start, constrained = true)
         val needsLoosePass = request.query.attributes.isNotEmpty() || request.query.cuisines.isNotEmpty()
         val looseLocal = if (needsLoosePass) {
-            fetch(request, start, constrained = false)
+            optionalFetch(request, start, constrained = false).orEmpty()
         } else {
-            exactLocal
+            emptyList()
         }
         val local = DiscoveryDeduplicator.merge(exactLocal + looseLocal)
 
@@ -81,7 +82,7 @@ class NativeDiscoveryService(
         // proven by Overpass. A bounded fallback pass supplies a clearly
         // separated external band; it never replaces or outranks local POIs.
         val external = if (start is SearchArea.AdminArea && local.size < EXTERNAL_LOOKUP_BELOW) {
-            optionalFetch(request, start.fallback, constrained = false)
+            optionalFetch(request, start.fallback, constrained = false).orEmpty()
         } else {
             emptyList()
         }
@@ -100,11 +101,12 @@ class NativeDiscoveryService(
             ) &&
             circle.radiusMeters < WIDE_RADIUS_METERS
         ) {
-            area = SearchArea.Circle(circle.center, WIDE_RADIUS_METERS)
-            notices += DiscoveryNotice.WIDENED
-            combined = DiscoveryDeduplicator.merge(
-                combined + optionalFetch(request, area, constrained = false),
-            )
+            val widerArea = SearchArea.Circle(circle.center, WIDE_RADIUS_METERS)
+            optionalFetch(request, widerArea, constrained = false)?.let { wider ->
+                area = widerArea
+                notices += DiscoveryNotice.WIDENED
+                combined = DiscoveryDeduplicator.merge(combined + wider)
+            }
         }
         if (local.isEmpty() && external.isNotEmpty()) notices += DiscoveryNotice.AREA_FALLBACK
         return outcome(
@@ -157,7 +159,7 @@ class NativeDiscoveryService(
         val query = request.query
         val guess = query.residualPlaceGuess
         if (!query.locationExplicit && guess != null) {
-            geocodeNamed(request, guess, emptyList(), strict = true)?.let { return it }
+            guarded { geocodeNamed(request, guess, emptyList(), strict = true) }?.let { return it }
         }
         return when (val location = query.location) {
             LocationConstraint.CurrentLocation -> around(request.device ?: request.mapCenter)
@@ -217,20 +219,23 @@ class NativeDiscoveryService(
     ): GeoPoint? {
         val origin = request.device ?: request.mapCenter ?: return null
         val category = requireNotNull(reference.category)
-        val body = overpass(
+        val elements = overpass(
             OverpassDiscoveryQuery.build(
                 listOf(category), emptySet(), emptySet(),
                 SearchArea.Circle(origin, DEFAULT_RADIUS_METERS), limit = REFERENCE_LIMIT,
             ),
         )
-        val places = OverpassPlaceParser.parse(body, origin, request.languageCode)
+        val places = OverpassPlaceParser.parse(elements, origin, request.languageCode)
         return places.minByOrNull { it.distanceMeters ?: Double.MAX_VALUE }?.position
     }
 
     private suspend fun geocode(request: DiscoveryRequest, text: String): List<GeocodedArea> {
-        val key = TextNormalizer.normalize(text) + "|" + request.languageCode
-        areaCache.get(key)?.let { return it }
         val near = request.device ?: request.mapCenter
+        val biasCell = near?.let {
+            floor(it.latitude * 4).toInt().toString() + "," + floor(it.longitude * 4).toInt()
+        }.orEmpty()
+        val key = TextNormalizer.normalize(text) + "|" + request.languageCode + "|" + biasCell
+        areaCache.get(key)?.let { return it }
         val call = AreaGeocoding.request(text, request.languageCode, near) ?: return emptyList()
         val response = guarded {
             nominatimPacer.paced { transport.execute(call, NOMINATIM_LIMITS) }
@@ -253,10 +258,11 @@ class NativeDiscoveryService(
             attributes = if (constrained) query.attributes else emptySet(),
             cuisines = if (constrained) query.cuisines else emptySet(),
             area = area,
+            limit = DISCOVERY_RESULT_LIMIT,
         )
-        val body = overpass(text)
+        val elements = overpass(text)
         val origin = request.device ?: area.center
-        return OverpassPlaceParser.parse(body, origin, request.languageCode)
+        return OverpassPlaceParser.parse(elements, origin, request.languageCode)
     }
 
     /** A widening/fallback pass may fail without hiding already verified local results. */
@@ -264,27 +270,30 @@ class NativeDiscoveryService(
         request: DiscoveryRequest,
         area: SearchArea,
         constrained: Boolean,
-    ): List<RoadstrPlace> = try {
+    ): List<RoadstrPlace>? = try {
         fetch(request, area, constrained)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: DiscoveryProviderUnavailable) {
-        emptyList()
+        null
     }
 
     /** One Overpass query through the mirrors, trying the next one when a mirror fails. */
-    private suspend fun overpass(query: String): String {
+    private suspend fun overpass(query: String): List<Map<String, Any?>> {
         overpassCache.get(query)?.let { return it }
         val first = Math.floorMod(preferredMirror.get(), overpassMirrors.size)
         for (offset in overpassMirrors.indices) {
             val index = (first + offset) % overpassMirrors.size
             val call = SearchProviderProtocol.overpass(overpassMirrors[index], query)
             val response = guarded { transport.execute(call, OVERPASS_LIMITS) }
-            val body = response?.takeIf { it.statusCode == HTTP_OK }?.bodyUtf8
-            if (body != null && !isRuntimeError(body)) {
-                preferredMirror.set(index)
-                overpassCache.put(query, body)
-                return body
+            if (response?.statusCode == HTTP_OK) {
+                val answer = guarded { SearchResponseProtocol.parseOverpassAnswer(response.bodyUtf8) }
+                val elements = answer?.elements
+                if (elements != null && (answer.remark == null || elements.isNotEmpty())) {
+                    preferredMirror.set(index)
+                    overpassCache.put(query, elements)
+                    return elements
+                }
             }
             preferredMirror.compareAndSet(index, (index + 1) % overpassMirrors.size)
         }
@@ -295,10 +304,6 @@ class NativeDiscoveryService(
         if (networkAvailable()) DiscoveryUnavailableReason.PROVIDER_UNAVAILABLE
         else DiscoveryUnavailableReason.NETWORK_ERROR,
     )
-
-    /** Overpass reports a busy or timed-out server inside a 200 answer with a remark. */
-    private fun isRuntimeError(body: String): Boolean =
-        body.contains("\"remark\"") && !body.contains("\"elements\":[{")
 
     private suspend fun <T> guarded(block: suspend () -> T): T? = try {
         block()
@@ -312,6 +317,7 @@ class NativeDiscoveryService(
         const val NOMINATIM_SPACING_MILLIS = 1_100L
         const val AREA_TTL_MILLIS = 24L * 60 * 60 * 1000
         const val OVERPASS_TTL_MILLIS = 5L * 60 * 1000
+        private const val DISCOVERY_RESULT_LIMIT = OverpassDiscoveryQuery.DEFAULT_LIMIT * 2
         const val DEFAULT_RADIUS_METERS = 5_000
         const val WIDE_RADIUS_METERS = 12_000
         const val REFERENCE_RADIUS_METERS = 1_500
