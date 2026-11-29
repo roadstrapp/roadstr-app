@@ -140,6 +140,87 @@ class NativeTransitNavigationSessionTest {
         assertEquals(NativeTransitNavigationStage.Arrived, session.state.value.stage)
     }
 
+    @Test
+    fun `dataUnavailable while Suspended preserves the original active stage`() {
+        val session = NativeTransitNavigationSession()
+        session.start(10, directTransit())
+        assertTrue(session.confirmBoarded())
+        assertTrue(session.suspend())
+        assertEquals(NativeTransitNavigationStage.Suspended, session.state.value.stage)
+
+        // Calling dataUnavailable while already suspended must not overwrite suspendedFrom with Suspended.
+        assertFalse(session.dataUnavailable())
+        assertTrue(session.resume())
+        assertEquals(NativeTransitNavigationStage.OnBoard, session.state.value.stage)
+    }
+
+    @Test
+    fun `assessUpcomingConnection while WaitingForConnection checks the incoming connection not the next leg`() {
+        val base = Instant.parse("2026-10-11T10:00:00Z")
+        // Leg 0: train1 arrives 10:15; Leg 1: walk 120s; Leg 2: train2 departs 10:16 (Missed!)
+        val train1 = transitLeg("M1", "A", "B", 0, 900)
+        val transfer = walkLeg("B", "C", 900, 1_020, TransitResponsePoint(45.101, 9.101))
+        val train2 = transitLeg("M2", "C", "D", 960, 1_560)
+        val itinerary = TransitItinerary(
+            durationSeconds = 1_560,
+            startTime = base,
+            endTime = base.plusSeconds(1_560),
+            transfers = 1,
+            legs = listOf(train1, transfer, train2),
+            id = TransitScopedId("transitous", "conn"),
+        )
+        val session = NativeTransitNavigationSession()
+        session.start(11, itinerary)
+        assertTrue(session.confirmBoarded())
+        assertTrue(session.confirmAlighted())
+        assertTrue(session.confirmWalkComplete())
+        assertEquals(NativeTransitNavigationStage.WaitingForConnection, session.state.value.stage)
+
+        val assessed = session.assessUpcomingConnection(base.plusSeconds(920))
+        assertEquals(NativeTransitConnectionStatus.Missed, assessed.status)
+    }
+
+    @Test
+    fun `snapshot preserves assessed AtRisk or Missed connection status across intermediate stop advances`() {
+        val base = Instant.parse("2026-10-11T10:00:00Z")
+        val train1 = transitLeg("M1", "A", "C", 0, 900).copy(
+            intermediateStops = listOf(
+                stop("B", 45.05, 9.05).copy(
+                    scheduledArrival = base.plusSeconds(300),
+                    expectedArrival = base.plusSeconds(300),
+                ),
+            ),
+        )
+        val transfer = walkLeg("C", "D", 900, 1_020, TransitResponsePoint(45.101, 9.101))
+        val train2 = transitLeg("M2", "D", "E", 960, 1_560)
+        val itinerary = TransitItinerary(
+            durationSeconds = 1_560,
+            startTime = base,
+            endTime = base.plusSeconds(1_560),
+            transfers = 1,
+            legs = listOf(train1, transfer, train2),
+            id = TransitScopedId("transitous", "keep-status"),
+        )
+        val session = NativeTransitNavigationSession()
+        session.start(12, itinerary)
+        assertTrue(session.confirmBoarded())
+        assertEquals(NativeTransitConnectionStatus.Missed, session.assessUpcomingConnection(base.plusSeconds(100)).status)
+
+        // Advancing an intermediate stop while OnBoard must not wipe Missed back to None.
+        assertTrue(session.tick(base.plusSeconds(350)))
+        assertEquals(NativeTransitConnectionStatus.Missed, session.state.value.connectionStatus)
+    }
+
+    @Test
+    fun `late tick past leg endTime still triggers alighting warning`() {
+        val session = NativeTransitNavigationSession()
+        session.start(13, directTransit())
+        assertTrue(session.confirmBoarded())
+        // Leg ends at 10:20:00Z; a tick arriving 5s after endTime must still warn.
+        assertTrue(session.tick(Instant.parse("2026-10-11T10:20:05Z")))
+        assertEquals(NativeTransitNavigationStage.ApproachingAlightingStop, session.state.value.stage)
+    }
+
     private fun directTransit() = TransitItinerary(
         durationSeconds = 1_200,
         startTime = Instant.parse("2026-10-11T10:00:00Z"),

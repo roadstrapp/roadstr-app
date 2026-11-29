@@ -196,16 +196,18 @@ class NativeTransitProviderRouter(
         val candidates = providers.filter { it.covers(query.from) && it.covers(query.to) }
         if (candidates.isEmpty()) return NativeTransitUnavailable
         var lastTransient: NativeTransitFailure? = null
+        var sawUnavailable = false
         for (provider in candidates) {
             when (val result = provider.plan(query)) {
                 is NativeTransitFailure -> {
                     if (!result.transient) return result
                     lastTransient = result
                 }
+                NativeTransitUnavailable -> sawUnavailable = true
                 else -> return result
             }
         }
-        return lastTransient ?: NativeTransitUnavailable
+        return if (sawUnavailable) NativeTransitUnavailable else lastTransient ?: NativeTransitUnavailable
     }
 
     suspend fun searchStops(

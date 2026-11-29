@@ -39,7 +39,7 @@ class NativeSavedTransitJourneyTest {
 
         val framed = Base64.getUrlDecoder().decode(encoded)
         val payload = framed.copyOfRange(0, framed.size - 32)
-        payload[7] = 2 // schema int occupies bytes 4..7
+        payload[7] = (NativeSavedTransitProtocol.CURRENT_SCHEMA_VERSION + 1).toByte() // schema int occupies bytes 4..7
         val digest = MessageDigest.getInstance("SHA-256").digest(payload)
         val future = Base64.getUrlEncoder().withoutPadding().encodeToString(payload + digest)
         assertTrue(NativeSavedTransitProtocol.decode(future).isEmpty())
@@ -104,6 +104,43 @@ class NativeSavedTransitJourneyTest {
         assertTrue(restored.restore(decoded.checkpoint, decoded.itinerary))
         assertEquals(NativeTransitNavigationStage.OnBoard, restored.state.value.stage)
         assertEquals(null, NativeActiveTransitProtocol.decode(encoded.dropLast(3) + "bad"))
+    }
+
+    @Test
+    fun `long leg geometry over 8KB and long names or labels round trip without failing`() {
+        val base = savedJourney()
+        val longGeometry = List(2_500) { i ->
+            TransitResponsePoint(45.0 + (i % 100) * 0.0011, 9.0 + i * 0.0009)
+        }
+        val bigItinerary = base.original.copy(
+            legs = listOf(base.original.legs.single().copy(geometry = longGeometry)),
+        )
+        val plan = TransitParsedPlan(
+            itineraries = listOf(bigItinerary),
+            provider = base.provider,
+            searchedAt = base.savedAt,
+            origin = base.query.origin,
+            destination = base.query.destination,
+            requestedDeparture = base.query.requestedDeparture,
+        )
+        val created = NativeSavedTransitProtocol.create(
+            name = "A".repeat(250),
+            originLabel = "O".repeat(600),
+            destinationLabel = "D".repeat(600),
+            plan = plan,
+            itinerary = bigItinerary,
+            timezone = ZoneId.of("Europe/Rome"),
+            now = base.savedAt,
+            id = "long-geom",
+        )
+        assertEquals(160, created.name.length)
+        assertEquals(500, created.query.originLabel.length)
+        assertEquals(500, created.query.destinationLabel.length)
+
+        val encoded = NativeSavedTransitProtocol.encode(listOf(created))
+        val decoded = NativeSavedTransitProtocol.decode(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals(2_500, decoded.single().original.legs.single().geometry.size)
     }
 
     private fun savedJourney(): NativeSavedTransitJourney {

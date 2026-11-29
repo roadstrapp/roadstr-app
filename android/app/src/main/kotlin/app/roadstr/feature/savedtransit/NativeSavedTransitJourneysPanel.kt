@@ -171,11 +171,24 @@ private fun SavedTransitDifferenceRow(
             before?.startTime?.let(formatter::format) ?: "—",
             after?.startTime?.let(formatter::format) ?: "—",
         )
-        NativeSavedTransitDifferenceKind.PlatformChanged -> stringResource(
-            R.string.native_saved_transit_platform_changed,
-            before?.from?.expectedPlatform ?: before?.from?.scheduledPlatform ?: "—",
-            after?.from?.expectedPlatform ?: after?.from?.scheduledPlatform ?: "—",
-        )
+        NativeSavedTransitDifferenceKind.PlatformChanged -> {
+            val fromChanged = before?.from?.expectedPlatform != after?.from?.expectedPlatform
+            val oldPlatform = if (fromChanged) {
+                before?.from?.expectedPlatform ?: before?.from?.scheduledPlatform
+            } else {
+                before?.to?.expectedPlatform ?: before?.to?.scheduledPlatform
+            }
+            val newPlatform = if (fromChanged) {
+                after?.from?.expectedPlatform ?: after?.from?.scheduledPlatform
+            } else {
+                after?.to?.expectedPlatform ?: after?.to?.scheduledPlatform
+            }
+            stringResource(
+                R.string.native_saved_transit_platform_changed,
+                oldPlatform ?: "—",
+                newPlatform ?: "—",
+            )
+        }
         NativeSavedTransitDifferenceKind.CancellationChanged ->
             stringResource(R.string.native_saved_transit_cancellation_changed)
         NativeSavedTransitDifferenceKind.TripChanged -> stringResource(R.string.native_saved_transit_trip_changed)
@@ -184,7 +197,11 @@ private fun SavedTransitDifferenceRow(
         NativeSavedTransitDifferenceKind.UncertainIdentity -> stringResource(R.string.native_saved_transit_identity_uncertain)
     }
     Text(
-        stringResource(R.string.native_saved_transit_leg_change, difference.legIndex + 1, detail),
+        if (difference.legIndex < 0) {
+            detail
+        } else {
+            stringResource(R.string.native_saved_transit_leg_change, difference.legIndex + 1, detail)
+        },
         style = MaterialTheme.typography.bodySmall,
         color = if (difference.kind == NativeSavedTransitDifferenceKind.CancellationChanged) {
             MaterialTheme.colorScheme.error

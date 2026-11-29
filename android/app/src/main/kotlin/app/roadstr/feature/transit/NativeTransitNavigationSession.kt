@@ -113,6 +113,7 @@ class NativeTransitNavigationSession {
     private val _state = MutableStateFlow(NativeTransitNavigationSnapshot.idle())
     private var itinerary: TransitItinerary? = null
     private var suspendedFrom: NativeTransitNavigationStage? = null
+    private var connectionStatus = NativeTransitConnectionStatus.None
     private var cueSequence = 0L
     /** Number of intermediate calls already passed on the current transit leg. */
     private var intermediateStopIndex = 0
@@ -124,6 +125,7 @@ class NativeTransitNavigationSession {
         if (_state.value.active || itinerary.transitLegs.isEmpty() || itinerary.legs.isEmpty()) return false
         this.itinerary = itinerary
         suspendedFrom = null
+        connectionStatus = NativeTransitConnectionStatus.None
         intermediateStopIndex = 0
         val first = itinerary.legs.first()
         publish(
@@ -146,6 +148,7 @@ class NativeTransitNavigationSession {
         ) return false
         this.itinerary = itinerary
         suspendedFrom = checkpoint.suspendedFrom
+        connectionStatus = NativeTransitConnectionStatus.None
         intermediateStopIndex = checkpoint.intermediateStopIndex.coerceIn(
             0,
             itinerary.legs[checkpoint.legIndex].intermediateStops.size,
@@ -236,6 +239,7 @@ class NativeTransitNavigationSession {
         }
         itinerary = replacement
         suspendedFrom = null
+        connectionStatus = NativeTransitConnectionStatus.None
         intermediateStopIndex = 0
         publish(
             revision = revision,
@@ -293,7 +297,7 @@ class NativeTransitNavigationSession {
                 val stopProgressed = advanceIntermediateStops(leg, now, point)
                 val target = leg.to?.position
                 val closeByPosition = target != null && distanceMeters(point, target) <= ALIGHT_WARNING_METERS
-                val closeByTime = Duration.between(now, leg.endTime).seconds in 0..ALIGHT_WARNING_SECONDS
+                val closeByTime = Duration.between(now, leg.endTime).seconds <= ALIGHT_WARNING_SECONDS
                 if (closeByPosition || closeByTime) {
                     publishCurrent(
                         NativeTransitNavigationStage.ApproachingAlightingStop,
@@ -314,7 +318,7 @@ class NativeTransitNavigationSession {
         val leg = itinerary?.legs?.getOrNull(current.legIndex) ?: return false
         val stopProgressed = advanceIntermediateStops(leg, now, null)
         val seconds = Duration.between(now, leg.endTime).seconds
-        if (seconds !in 0..ALIGHT_WARNING_SECONDS) return stopProgressed
+        if (seconds > ALIGHT_WARNING_SECONDS) return stopProgressed
         publishCurrent(
             NativeTransitNavigationStage.ApproachingAlightingStop,
             cue = NativeTransitVoiceCueKind.PrepareToAlight,
@@ -353,6 +357,10 @@ class NativeTransitNavigationSession {
             false,
         )
         val completedIndex = when {
+            current.stage == NativeTransitNavigationStage.WaitingForConnection ->
+                value.legs.indices.lastOrNull { index ->
+                    index < current.legIndex && value.legs[index].mode.isTransit
+                }
             value.legs.getOrNull(current.legIndex)?.mode?.isTransit == true -> current.legIndex
             else -> value.legs.indices.lastOrNull { index ->
                 index < current.legIndex && value.legs[index].mode.isTransit
@@ -364,13 +372,19 @@ class NativeTransitNavigationSession {
             false,
         )
         val assessment = NativeTransitConnectionEvaluator.evaluateJourney(value, completedIndex, now = now)
+        connectionStatus = assessment.status
         _state.value = current.copy(connectionStatus = assessment.status)
         assessment
     }
 
     fun suspend(): Boolean = synchronized(lock) {
         val current = _state.value
-        if (!current.active || current.stage in TERMINAL_STAGES || current.stage == NativeTransitNavigationStage.Suspended) {
+        if (
+            !current.active ||
+            current.stage in TERMINAL_STAGES ||
+            current.stage == NativeTransitNavigationStage.Suspended ||
+            current.stage == NativeTransitNavigationStage.DataUnavailable
+        ) {
             return false
         }
         suspendedFrom = current.stage
@@ -389,7 +403,14 @@ class NativeTransitNavigationSession {
 
     fun dataUnavailable(): Boolean = synchronized(lock) {
         val current = _state.value
-        if (!current.active || current.stage in TERMINAL_STAGES) return false
+        if (
+            !current.active ||
+            current.stage in TERMINAL_STAGES ||
+            current.stage == NativeTransitNavigationStage.Suspended ||
+            current.stage == NativeTransitNavigationStage.DataUnavailable
+        ) {
+            return false
+        }
         suspendedFrom = current.stage
         _state.value = current.copy(stage = NativeTransitNavigationStage.DataUnavailable, voiceCue = null)
         true
@@ -409,6 +430,7 @@ class NativeTransitNavigationSession {
         if (!current.active && current.stage != NativeTransitNavigationStage.Arrived) return false
         itinerary = null
         suspendedFrom = null
+        connectionStatus = NativeTransitConnectionStatus.None
         intermediateStopIndex = 0
         _state.value = NativeTransitNavigationSnapshot.idle().copy(
             revision = current.revision,
@@ -432,6 +454,7 @@ class NativeTransitNavigationSession {
         }
         val next = value.legs[nextIndex]
         intermediateStopIndex = 0
+        connectionStatus = NativeTransitConnectionStatus.None
         val hasPreviousTransit = value.legs.take(nextIndex).any { it.mode.isTransit }
         val laterTransit = value.legs.drop(nextIndex + 1).any { it.mode.isTransit }
         val stage = when {
@@ -500,15 +523,19 @@ class NativeTransitNavigationSession {
         val previousTransitIndex = value?.legs?.indices?.lastOrNull { index ->
             index < legIndex && value.legs[index].mode.isTransit
         }
-        val connectionStatus = if (
+        val resolvedConnectionStatus = when {
             stage in setOf(
                 NativeTransitNavigationStage.TransferWalk,
                 NativeTransitNavigationStage.WaitingForConnection,
-            ) && value != null && previousTransitIndex != null
-        ) {
-            NativeTransitConnectionEvaluator.evaluateJourney(value, previousTransitIndex).status
-        } else {
-            NativeTransitConnectionStatus.None
+            ) && value != null && previousTransitIndex != null -> {
+                NativeTransitConnectionEvaluator.evaluateJourney(value, previousTransitIndex).status
+                    .also { connectionStatus = it }
+            }
+            stage in TERMINAL_STAGES || stage == NativeTransitNavigationStage.MissedTrip -> {
+                connectionStatus = NativeTransitConnectionStatus.None
+                NativeTransitConnectionStatus.None
+            }
+            else -> connectionStatus
         }
         return NativeTransitNavigationSnapshot(
             revision = revision,
@@ -523,7 +550,7 @@ class NativeTransitNavigationSession {
             expectedTime = leg?.endTime,
             platform = leg?.to?.expectedPlatform ?: leg?.to?.scheduledPlatform,
             nextLine = nextTransit?.displayLine,
-            connectionStatus = connectionStatus,
+            connectionStatus = resolvedConnectionStatus,
             voiceCue = voiceCue,
             verifySequence = verifySequence,
             replanSequence = replanSequence,

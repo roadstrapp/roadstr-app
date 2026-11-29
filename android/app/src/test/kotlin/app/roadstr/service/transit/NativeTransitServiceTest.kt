@@ -253,6 +253,13 @@ class NativeTransitServiceTest {
         assertEquals(regional.result, NativeTransitProviderRouter(listOf(global, regional)).plan(query))
         assertEquals(1, regional.calls)
         assertEquals(0, global.calls)
+
+        regional.result = NativeTransitUnavailable
+        regional.calls = 0
+        global.calls = 0
+        assertEquals(plan, NativeTransitProviderRouter(listOf(global, regional)).plan(query))
+        assertEquals(1, regional.calls)
+        assertEquals(1, global.calls)
     }
 
     @Test

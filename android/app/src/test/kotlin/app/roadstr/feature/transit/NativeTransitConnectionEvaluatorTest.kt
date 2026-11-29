@@ -30,15 +30,23 @@ class NativeTransitConnectionEvaluatorTest {
     }
 
     @Test
-    fun `missing station transfer data reports risk instead of inventing certainty`() {
-        val result = NativeTransitConnectionEvaluator.evaluate(
+    fun `missing station transfer data reports risk when positive and missed when impossible`() {
+        val positive = NativeTransitConnectionEvaluator.evaluate(
+            expectedArrival = arrival,
+            expectedDeparture = arrival.plusSeconds(60),
+            walkingTransfer = null,
+            minimumTransfer = null,
+        )
+        assertEquals(NativeTransitConnectionStatus.AtRisk, positive.status)
+        assertEquals(null, positive.requiredSeconds)
+
+        val impossible = NativeTransitConnectionEvaluator.evaluate(
             expectedArrival = arrival,
             expectedDeparture = arrival.minusSeconds(60),
             walkingTransfer = null,
             minimumTransfer = null,
         )
-        assertEquals(NativeTransitConnectionStatus.AtRisk, result.status)
-        assertEquals(null, result.requiredSeconds)
+        assertEquals(NativeTransitConnectionStatus.Missed, impossible.status)
     }
 
     @Test

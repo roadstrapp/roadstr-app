@@ -49,6 +49,14 @@ object NativeTransitConnectionEvaluator {
             )
         }
         val available = Duration.between(expectedArrival, expectedDeparture).seconds
+        if ((now != null && realtime && !now.isBefore(expectedDeparture)) || available < 0) {
+            return NativeTransitConnectionAssessment(
+                NativeTransitConnectionStatus.Missed,
+                availableSeconds = available,
+                requiredSeconds = null,
+                realtime = realtime,
+            )
+        }
         val requiredDurations = listOfNotNull(walkingTransfer, minimumTransfer)
         if (requiredDurations.isEmpty()) {
             return NativeTransitConnectionAssessment(
@@ -60,7 +68,6 @@ object NativeTransitConnectionEvaluator {
         }
         val required = requiredDurations.maxOf(Duration::getSeconds).coerceAtLeast(0L)
         val status = when {
-            now != null && realtime && !now.isBefore(expectedDeparture) -> NativeTransitConnectionStatus.Missed
             available < required -> NativeTransitConnectionStatus.Missed
             available < required + safetyMargin.seconds -> NativeTransitConnectionStatus.AtRisk
             else -> NativeTransitConnectionStatus.Feasible

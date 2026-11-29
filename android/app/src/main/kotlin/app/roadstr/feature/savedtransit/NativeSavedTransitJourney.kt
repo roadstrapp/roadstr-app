@@ -119,7 +119,7 @@ object NativeSavedTransitComparator {
 
 /** Versioned, bounded binary snapshot encoded as Base64 inside a separate encrypted value. */
 object NativeSavedTransitProtocol {
-    const val CURRENT_SCHEMA_VERSION = 1
+    const val CURRENT_SCHEMA_VERSION = 2
     const val MAX_JOURNEYS = 12
     const val MAX_STORED_BYTES = 2 * 1024 * 1024
     private const val MAX_TEXT_BYTES = 8 * 1024
@@ -234,8 +234,8 @@ object NativeSavedTransitProtocol {
 
     private fun normalize(value: NativeSavedTransitJourney): NativeSavedTransitJourney? {
         if (!value.id.matches(Regex("^[A-Za-z0-9._-]{1,80}$"))) return null
-        if (value.name.isBlank() || value.name.length > 160) return null
-        if (value.query.originLabel.length > 500 || value.query.destinationLabel.length > 500) return null
+        val trimmedName = value.name.trim().take(160)
+        if (trimmedName.isEmpty()) return null
         if (!valid(value.query.origin) || !valid(value.query.destination)) return null
         if (value.provider.id.isBlank() || value.provider.id.length > 80) return null
         if (runCatching { ZoneId.of(value.timezone) }.isFailure) return null
@@ -244,10 +244,10 @@ object NativeSavedTransitProtocol {
             value.updated.id.providerId != value.provider.id
         ) return null
         return value.copy(
-            name = value.name.trim(),
+            name = trimmedName,
             query = value.query.copy(
-                originLabel = value.query.originLabel.trim(),
-                destinationLabel = value.query.destinationLabel.trim(),
+                originLabel = value.query.originLabel.trim().take(500),
+                destinationLabel = value.query.destinationLabel.trim().take(500),
             ),
         )
     }
@@ -285,7 +285,7 @@ object NativeSavedTransitProtocol {
         writeItinerary(value.original)
         writeBoolean(value.updated != null)
         value.updated?.let { writeItinerary(it) }
-        writeInt(value.state.ordinal)
+        writeText(stateCode(value.state))
         writeInstant(value.savedAt)
         writeNullableInstant(value.lastVerifiedAt)
     }
@@ -305,7 +305,7 @@ object NativeSavedTransitProtocol {
         timezone = readText(),
         original = readItinerary(),
         updated = if (readBoolean()) readItinerary() else null,
-        state = NativeSavedTransitState.entries.getOrNull(readInt()) ?: error("Invalid saved transit state"),
+        state = stateFromCode(readText()),
         savedAt = readInstant(),
         lastVerifiedAt = readNullableInstant(),
     )
@@ -333,7 +333,7 @@ object NativeSavedTransitProtocol {
     }
 
     private fun DataOutputStream.writeLeg(value: TransitLeg) {
-        writeInt(value.mode.ordinal)
+        writeText(value.mode.wireName)
         writeNullableDouble(value.distanceMeters)
         writeLong(value.durationSeconds)
         writeInstant(value.startTime)
@@ -362,14 +362,16 @@ object NativeSavedTransitProtocol {
         value.intermediateStops.forEach { writeStop(it) }
         writeBoolean(value.cancelled)
         writeNullableBoolean(value.scheduled)
-        writeInt(value.accessibility.ordinal)
+        writeText(accessibilityCode(value.accessibility))
         writeInt(value.alerts.size)
         value.alerts.forEach { writeAlert(it) }
         writeNullableText(value.sourceReference)
     }
 
     private fun DataInputStream.readLeg(): TransitLeg {
-        val mode = TransitMode.entries.getOrNull(readInt()) ?: error("Invalid transit mode")
+        val modeWire = readText()
+        val mode = TransitMode.entries.firstOrNull { it.wireName == modeWire }
+            ?: error("Invalid transit mode")
         val distance = readNullableDouble()
         val duration = readLong()
         val start = readInstant()
@@ -397,8 +399,7 @@ object NativeSavedTransitProtocol {
         val stops = List(readBoundedCount(MAX_STOPS)) { requireNotNull(readStop()) }
         val cancelled = readBoolean()
         val scheduled = readNullableBoolean()
-        val accessibility = TransitAccessibility.entries.getOrNull(readInt())
-            ?: error("Invalid transit accessibility")
+        val accessibility = accessibilityFromCode(readText())
         val alerts = List(readBoundedCount(MAX_ALERTS)) { readAlert() }
         val sourceReference = readNullableText()
         return TransitLeg(
@@ -475,7 +476,7 @@ object NativeSavedTransitProtocol {
                 writeDouble(points[0].latitude)
                 writeDouble(points[0].longitude)
             }
-            else -> writeText(
+            else -> writeLargeText(
                 NativeSavedRouteProtocol.encodePolyline6(
                     points.map { RoutingResponsePoint(it.latitude, it.longitude) },
                 ),
@@ -487,7 +488,7 @@ object NativeSavedTransitProtocol {
         val count = readBoundedCount(250_000)
         if (count == 0) return emptyList()
         if (count == 1) return listOf(TransitResponsePoint(readDouble(), readDouble()))
-        val decoded = NativeSavedRouteProtocol.decodePolyline6(readText()) ?: error("Invalid transit geometry")
+        val decoded = NativeSavedRouteProtocol.decodePolyline6(readLargeText()) ?: error("Invalid transit geometry")
         if (decoded.size != count) error("Transit geometry point count changed")
         return decoded.map { TransitResponsePoint(it.latitude, it.longitude) }
     }
@@ -563,18 +564,54 @@ object NativeSavedTransitProtocol {
 
     private fun DataInputStream.readNullableText(): String? = if (readBoolean()) readText() else null
 
-    private fun DataOutputStream.writeText(value: String) {
+    private fun DataOutputStream.writeText(value: String) = writeTextBounded(value, MAX_TEXT_BYTES)
+
+    private fun DataInputStream.readText(): String = readTextBounded(MAX_TEXT_BYTES)
+
+    private fun DataOutputStream.writeLargeText(value: String) = writeTextBounded(value, MAX_STORED_BYTES)
+
+    private fun DataInputStream.readLargeText(): String = readTextBounded(MAX_STORED_BYTES)
+
+    private fun DataOutputStream.writeTextBounded(value: String, limit: Int) {
         val bytes = value.toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_TEXT_BYTES)
+        require(bytes.size <= limit)
         writeInt(bytes.size)
         write(bytes)
     }
 
-    private fun DataInputStream.readText(): String {
-        val size = readBoundedCount(MAX_TEXT_BYTES)
+    private fun DataInputStream.readTextBounded(limit: Int): String {
+        val size = readBoundedCount(limit)
         val bytes = ByteArray(size)
         readFully(bytes)
         return bytes.toString(Charsets.UTF_8)
+    }
+
+    private fun stateCode(state: NativeSavedTransitState): String = when (state) {
+        NativeSavedTransitState.SavedSnapshot -> "saved_snapshot"
+        NativeSavedTransitState.NeedsVerification -> "needs_verification"
+        NativeSavedTransitState.Updated -> "updated"
+        NativeSavedTransitState.Unavailable -> "unavailable"
+    }
+
+    private fun stateFromCode(code: String): NativeSavedTransitState = when (code) {
+        "saved_snapshot" -> NativeSavedTransitState.SavedSnapshot
+        "needs_verification" -> NativeSavedTransitState.NeedsVerification
+        "updated" -> NativeSavedTransitState.Updated
+        "unavailable" -> NativeSavedTransitState.Unavailable
+        else -> error("Invalid saved transit state")
+    }
+
+    private fun accessibilityCode(value: TransitAccessibility): String = when (value) {
+        TransitAccessibility.Accessible -> "accessible"
+        TransitAccessibility.NotAccessible -> "not_accessible"
+        TransitAccessibility.Unknown -> "unknown"
+    }
+
+    private fun accessibilityFromCode(code: String): TransitAccessibility = when (code) {
+        "accessible" -> TransitAccessibility.Accessible
+        "not_accessible" -> TransitAccessibility.NotAccessible
+        "unknown" -> TransitAccessibility.Unknown
+        else -> error("Invalid transit accessibility")
     }
 
     private fun DataInputStream.readBoundedCount(maximum: Int): Int {
