@@ -3502,6 +3502,7 @@ fun NativeRoadstrShell(
                     onRemoveParking = {
                         parkingPosition = null
                         onParkingChanged(null)
+                        savedPlacesSession.clearParking(savedPlacesState.revision)
                     },
                     onClose = { savedPlacesSession.hide(savedPlacesState.revision) },
                     modifier = Modifier.align(Alignment.BottomCenter),
