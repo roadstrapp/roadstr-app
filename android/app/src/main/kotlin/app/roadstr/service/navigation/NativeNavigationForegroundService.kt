@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -56,8 +57,8 @@ class NativeNavigationForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startLocation()
-            ACTION_STOP -> stopLocation()
+            ACTION_START -> startLocation(startId)
+            ACTION_STOP -> stopLocation(startId)
             else -> stopSelfResult(startId)
         }
         return START_NOT_STICKY
@@ -67,6 +68,7 @@ class NativeNavigationForegroundService : Service() {
 
     override fun onDestroy() {
         NativeNavigationServiceState.markForegroundGpsStopped()
+        cancelNavigationNotification()
         foregroundStarted = false
         notificationSubscription?.cancel()
         notificationSubscription = null
@@ -79,11 +81,12 @@ class NativeNavigationForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun startLocation() {
+    private fun startLocation(startId: Int) {
         if (foregroundStarted) return
         if (!hasLocationPermission()) {
             NativeNavigationServiceState.markForegroundGpsStopped()
-            stopSelf()
+            // Only this request's id: a newer START delivered meanwhile keeps the service.
+            stopSelfResult(startId)
             return
         }
         try {
@@ -92,24 +95,32 @@ class NativeNavigationForegroundService : Service() {
             NativeNavigationServiceState.markForegroundGpsStarted()
         } catch (_: SecurityException) {
             NativeNavigationServiceState.markForegroundGpsStopped()
-            stopSelf()
+            stopSelfResult(startId)
             return
         } catch (_: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException on Android 12+.
             NativeNavigationServiceState.markForegroundGpsStopped()
-            stopSelf()
+            stopSelfResult(startId)
             return
         }
 
-        val coordinator = locationService ?: return stopLocation()
+        val coordinator = locationService ?: return stopLocation(startId)
         serviceScope.launch {
-            if (!coordinator.start()) stopLocation()
+            // GPS off at departure used to stop the service for the whole trip, so the trip
+            // lost its keep-alive the moment the screen turned off. Keep the foreground
+            // service and retry until the provider comes back or the trip ends.
+            while (foregroundStarted && !coordinator.start()) {
+                delay(GPS_RETRY_MILLIS)
+            }
         }
     }
 
-    private fun stopLocation() {
+    private fun stopLocation(startId: Int) {
         NativeNavigationServiceState.markForegroundGpsStopped()
         navigationNotificationPolicy.reset()
+        // The ongoing turn notification is posted with notify(), not tied to the service:
+        // without this it stayed on screen after guidance had stopped.
+        cancelNavigationNotification()
         serviceScope.launch {
             // stop(), not dispose(): a START can reach this same instance
             // before onDestroy (stop then immediate restart), and a disposed
@@ -117,7 +128,14 @@ class NativeNavigationForegroundService : Service() {
             locationService?.stop()
             stopForeground(STOP_FOREGROUND_REMOVE)
             foregroundStarted = false
-            stopSelf()
+            stopSelfResult(startId)
+        }
+    }
+
+    private fun cancelNavigationNotification() {
+        runCatching {
+            getSystemService(NotificationManager::class.java)
+                .cancel(NativeNavigationNotificationPolicy.NOTIFICATION_ID)
         }
     }
 
@@ -161,7 +179,8 @@ class NativeNavigationForegroundService : Service() {
                 val update = navigationNotificationPolicy.nextUpdate(
                     instruction = command.instruction,
                     distance = command.distance,
-                    nowMillis = System.currentTimeMillis(),
+                    // Monotonic: a clock step backwards froze the distance for minutes.
+                    nowMillis = android.os.SystemClock.elapsedRealtime(),
                 ) ?: return
                 try {
                     getSystemService(NotificationManager::class.java).notify(
@@ -239,6 +258,7 @@ class NativeNavigationForegroundService : Service() {
         const val ACTION_STOP = "app.roadstr.action.STOP_NAVIGATION_GPS"
         const val LOCATION_CHANNEL_ID = "roadstr_location"
         const val LOCATION_NOTIFICATION_ID = 41
+        private const val GPS_RETRY_MILLIS = 5_000L
 
         fun startIntent(context: android.content.Context): Intent =
             Intent(context, NativeNavigationForegroundService::class.java)

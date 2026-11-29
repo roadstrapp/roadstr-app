@@ -18,7 +18,14 @@ internal class NativeGuidancePlatform(context: Context) : NativeNavigationPlatfo
     private val appContext = context.applicationContext
 
     override fun guidanceStarted() {
-        // Refused (a denied permission, a restricted start) means the trip simply runs while the screen is on.
+        // Without location permission the service could not call startForeground, and a service
+        // started with startForegroundService that stops first takes the app down with it. The
+        // trip then simply runs while the screen is on, as for any other refused start.
+        val granted = listOf(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        ).any { ContextCompat.checkSelfPermission(appContext, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (!granted) return
         runCatching {
             ContextCompat.startForegroundService(appContext, NativeNavigationForegroundService.startIntent(appContext))
         }
@@ -52,11 +59,26 @@ internal object NativeGuidanceRuntimeHolder {
     private val lock = Any()
     private var current: NativeNavigationRuntime? = null
 
+    /** Activities currently holding [current]; see [acquire]. */
+    private var holders = 0
+
+    /** The runtime, created if needed, without taking a hold on it (for reads such as state flows). */
     fun obtain(context: Context, names: NativeLiveStoreNames): NativeNavigationRuntime = synchronized(lock) {
         current ?: NativeNavigationRuntime(context, names, NativeGuidancePlatform(context)).also { current = it }
     }
 
+    /**
+     * Takes a hold for an Activity. A new Activity (from the launcher or the notification) can
+     * be created before the finishing one is destroyed; without counting, that late onDestroy
+     * released the runtime the new Activity had just been given, leaving its map without GPS.
+     */
+    fun acquire(context: Context, names: NativeLiveStoreNames): NativeNavigationRuntime = synchronized(lock) {
+        obtain(context, names).also { holders++ }
+    }
+
     fun release(runtime: NativeNavigationRuntime) = synchronized(lock) {
+        if (current === runtime && holders > 0) holders--
+        if (current === runtime && holders > 0) return@synchronized
         if (runtime.navigating) return@synchronized
         if (current === runtime) current = null
         runtime.release()

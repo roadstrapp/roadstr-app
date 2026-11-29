@@ -51,4 +51,12 @@ class NativeNavigationNotificationPolicyTest {
             policy.nextUpdate("Continue", "1 km", nowMillis = 1_200L)!!.title,
         )
     }
+
+    @Test
+    fun `a clock that steps backwards does not freeze the distance`() {
+        val throttle = NativeNotificationThrottle()
+        assertTrue(throttle.shouldPost("Turn left", "800 m", nowMillis = 1_000_000))
+        // The clock is corrected ten minutes back; the next distance must still post.
+        assertTrue(throttle.shouldPost("Turn left", "700 m", nowMillis = 400_000))
+    }
 }

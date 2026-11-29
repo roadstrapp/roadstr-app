@@ -110,16 +110,18 @@ class AndroidLocationManagerSource(
             minTimeMillis = intervalMillis
             true
         } catch (_: SecurityException) {
-            restoreListener(activeListener, previous)
+            if (!restoreListener(activeListener, previous)) listener = null
             false
         } catch (_: IllegalArgumentException) {
-            restoreListener(activeListener, previous)
+            // A listener that could not be put back is no registration at all: forget it so
+            // the next start() registers again instead of reporting success with nothing behind it.
+            if (!restoreListener(activeListener, previous)) listener = null
             false
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun restoreListener(activeListener: LocationListener, intervalMillis: Long) {
+    private fun restoreListener(activeListener: LocationListener, intervalMillis: Long): Boolean =
         runCatching {
             locationManager.requestLocationUpdates(
                 LocationManager.GPS_PROVIDER,
@@ -128,11 +130,12 @@ class AndroidLocationManagerSource(
                 activeListener,
                 looper,
             )
-        }
-    }
+        }.isSuccess
 
     override suspend fun lastKnown(): NativeRawLocation? {
-        if (!isLocationEnabled()) return null
+        // No GPS-only gate here: in network-only or battery-saving mode the GPS provider is
+        // off while the network one holds a fresh fix, and getProviders(true) already lists
+        // only enabled providers.
         // Every enabled provider, not only GPS: on a cold start the satellite
         // provider has nothing cached, while the network or passive one often
         // holds a recent fix. Starting from nothing left the cursor and the
@@ -159,8 +162,10 @@ class AndroidLocationManagerSource(
     private fun Location.toNativeRawLocation(): NativeRawLocation = NativeRawLocation(
         latitude = latitude,
         longitude = longitude,
-        speedMetersPerSecond = speed.toDouble(),
-        accuracyMeters = accuracy.toDouble(),
+        // A fix without accuracy or speed reports 0.0 for them, which reads as "perfect"
+        // and "standing still". NaN makes the policy treat them as unknown.
+        speedMetersPerSecond = if (hasSpeed()) speed.toDouble() else Double.NaN,
+        accuracyMeters = if (hasAccuracy()) accuracy.toDouble() else Double.NaN,
         // hasBearing/hasAltitude exist since API 1; only the *Accuracy variants
         // need API 26. Gating these on O dropped the provider course on the
         // Android 7 devices this app still supports.

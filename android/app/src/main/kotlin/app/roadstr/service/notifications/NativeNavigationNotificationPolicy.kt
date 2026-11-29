@@ -35,7 +35,8 @@ class NativeNotificationThrottle(
             return true
         }
         if (nextDistance == distance) return false
-        if (nowMillis - postedAt < minIntervalMillis) return false
+        // A clock that went backwards counts as "interval elapsed", not as "wait until it catches up".
+        if (nowMillis >= postedAt && nowMillis - postedAt < minIntervalMillis) return false
         record(nextInstruction, nextDistance, nowMillis)
         return true
     }

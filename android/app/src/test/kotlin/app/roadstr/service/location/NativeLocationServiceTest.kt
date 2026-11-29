@@ -223,6 +223,61 @@ class NativeLocationServiceTest {
         assertEquals(1, source.startCalls)
     }
 
+    @Test
+    fun `a failed watchdog restart is retried on the next tick instead of ending GPS`() = runBlocking {
+        val source = ScriptedLocationSource(true, false, true)
+        val clock = MutableLocationClock(0L)
+        val service = service(source, clock = clock)
+        assertTrue(service.start())
+
+        clock.now = NativeLocationService.STALE_AFTER_MILLIS
+        assertFalse(service.checkWatchdogNow()) // restart refused once
+        assertFalse(service.isRunning)
+        assertTrue(service.checkWatchdogNow()) // and tried again
+        assertTrue(service.isRunning)
+        assertEquals(3, source.startCalls)
+    }
+
+    @Test
+    fun `a provider that throws on start leaves the service stopped, not half started`() = runBlocking {
+        val source = ScriptedLocationSource(failure = IllegalStateException("provider"))
+        val service = service(source)
+        assertFalse(service.start())
+        assertFalse(service.isRunning)
+    }
+
+    @Test
+    fun `a long update interval is not mistaken for a dead stream`() = runBlocking {
+        val source = FakeLocationSource()
+        val clock = MutableLocationClock(0L)
+        val service = service(source, clock = clock)
+        assertTrue(service.start())
+        assertTrue(service.updateIntervalMillis(60_000L))
+
+        clock.now = 61_000L // one interval: still alive
+        assertFalse(service.checkWatchdogNow())
+        clock.now = 181_000L // three missed intervals
+        assertTrue(service.checkWatchdogNow())
+        assertEquals(2, source.startCalls)
+    }
+
+    private class ScriptedLocationSource(
+        vararg results: Boolean,
+        private val failure: Exception? = null,
+    ) : NativeLocationSource {
+        private val queue = ArrayDeque(results.toList())
+        var startCalls = 0
+        override suspend fun isLocationEnabled(): Boolean = true
+        override suspend fun start(onLocation: (NativeRawLocation) -> Unit): Boolean {
+            startCalls++
+            failure?.let { throw it }
+            return queue.removeFirstOrNull() ?: true
+        }
+        override suspend fun stop() = Unit
+        override suspend fun lastKnown(): NativeRawLocation? = null
+        override suspend fun updateIntervalMillis(intervalMillis: Long): Boolean = true
+    }
+
     private fun service(
         source: NativeLocationSource,
         onFix: (NativeLocationFix) -> Unit = {},

@@ -62,4 +62,28 @@ class NativeNavigationNotificationRuntimeTest {
             replacement.cancel()
         }
     }
+
+    @Test
+    fun `an instruction sent before the service attaches reaches it on attach`() {
+        // The service attaches in onCreate, after the host already showed the first turn.
+        NativeNavigationNotificationDispatcher.dispatch(NativeNavigationNotificationCommand.Reset)
+        assertFalse(
+            NativeNavigationNotificationDispatcher.dispatch(
+                NativeNavigationNotificationCommand.Update("Head north", "2 km"),
+            ),
+        )
+        val commands = mutableListOf<NativeNavigationNotificationCommand>()
+        val subscription = NativeNavigationNotificationDispatcher.attach(commands::add)
+        try {
+            assertEquals(listOf(NativeNavigationNotificationCommand.Update("Head north", "2 km")), commands)
+        } finally {
+            subscription.cancel()
+            NativeNavigationNotificationDispatcher.dispatch(NativeNavigationNotificationCommand.Reset)
+        }
+        // After a Reset nothing is replayed to the next service.
+        val later = mutableListOf<NativeNavigationNotificationCommand>()
+        val next = NativeNavigationNotificationDispatcher.attach(later::add)
+        next.cancel()
+        assertTrue(later.isEmpty())
+    }
 }

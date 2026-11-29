@@ -41,7 +41,7 @@ class NativeAppActivity : NativeRoadTestActivity() {
 
     // One runtime for the whole process: a trip goes on with the screen off and across a rotation.
     override fun obtainRuntime(): NativeNavigationRuntime =
-        NativeGuidanceRuntimeHolder.obtain(applicationContext, storeNames)
+        NativeGuidanceRuntimeHolder.acquire(applicationContext, storeNames)
 
     override fun releaseRuntime(runtime: NativeNavigationRuntime) = NativeGuidanceRuntimeHolder.release(runtime)
 

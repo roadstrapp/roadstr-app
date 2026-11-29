@@ -140,8 +140,10 @@ class NativeLocationService(
     private val source: NativeLocationSource,
     private val onFix: (NativeLocationFix) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
+    // Monotonic: a wall-clock step (NTP, a manual change) must not hide a dead stream
+    // or restart a healthy one.
     private val clock: NativeLocationClock = NativeLocationClock {
-        System.currentTimeMillis()
+        System.nanoTime() / 1_000_000L
     },
     private val watchdogIntervalMillis: Long = WATCHDOG_INTERVAL_MILLIS,
     private val staleAfterMillis: Long = STALE_AFTER_MILLIS,
@@ -151,6 +153,9 @@ class NativeLocationService(
     private var lastCallbackAtMillis: Long? = null
     private var running = false
     private var disposed = false
+    /** The owner asked for a stream: the watchdog keeps it alive (or keeps retrying) until stop. */
+    private var wanted = false
+    private var intervalMillis = DEFAULT_INTERVAL_MILLIS
 
     val isRunning: Boolean
         get() = running
@@ -159,25 +164,9 @@ class NativeLocationService(
         if (disposed) return@withLock false
         if (running) return@withLock true
         if (!source.isLocationEnabled()) return@withLock false
-
-        running = true
-        lastCallbackAtMillis = clock.nowMillis()
-        val started = try {
-            source.start(::onRawLocation)
-        } catch (cancelled: CancellationException) {
-            running = false
-            lastCallbackAtMillis = null
-            throw cancelled
-        } catch (_: SecurityException) {
-            false
-        }
-        if (!started) {
-            running = false
-            lastCallbackAtMillis = null
-            return@withLock false
-        }
-        watchdogJob?.cancel()
-        watchdogJob = scope.launch { watchdogLoop() }
+        if (!startSourceLocked()) return@withLock false
+        wanted = true
+        if (watchdogJob?.isActive != true) watchdogJob = scope.launch { watchdogLoop() }
         true
     }
 
@@ -188,7 +177,9 @@ class NativeLocationService(
     suspend fun updateIntervalMillis(intervalMillis: Long): Boolean = lifecycleMutex.withLock {
         require(intervalMillis in 250L..60_000L) { "Invalid location interval" }
         if (disposed) return@withLock false
-        source.updateIntervalMillis(intervalMillis)
+        source.updateIntervalMillis(intervalMillis).also { applied ->
+            if (applied) this.intervalMillis = intervalMillis
+        }
     }
 
     suspend fun lastKnown(): NativeLocationFix? {
@@ -227,19 +218,38 @@ class NativeLocationService(
         }
     }
 
+    /**
+     * Restarts a stream that went quiet, or retries one whose earlier restart failed.
+     *
+     * The source is restarted without touching [watchdogJob]: the old code stopped through
+     * stopLocked(), which cancelled the very watchdog doing the restart, so one failed
+     * restart left GPS off for good while the notification still said "GPS active".
+     */
     private suspend fun restartIfStaleLocked(): Boolean {
-        if (!running || disposed) return false
-        val lastCallback = lastCallbackAtMillis ?: return false
-        if (clock.nowMillis() - lastCallback < staleAfterMillis) return false
+        if (!wanted || disposed) return false
+        if (running) {
+            val lastCallback = lastCallbackAtMillis ?: return false
+            // A long update interval (energy profiles allow 60 s) is not a dead stream:
+            // allow three missed intervals before calling it stale.
+            if (clock.nowMillis() - lastCallback < maxOf(staleAfterMillis, intervalMillis * 3)) return false
+        }
         if (!source.isLocationEnabled()) return false
-
-        stopLocked()
-        return startLocked()
+        if (running) {
+            running = false
+            lastCallbackAtMillis = null
+            try {
+                source.stop()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Restarting below is still the best chance of getting fixes back.
+            }
+        }
+        return startSourceLocked()
     }
 
-    private suspend fun startLocked(): Boolean {
-        if (disposed || running) return running
-        if (!source.isLocationEnabled()) return false
+    /** Starts the source once; on any failure the service is left not running, never half-started. */
+    private suspend fun startSourceLocked(): Boolean {
         running = true
         lastCallbackAtMillis = clock.nowMillis()
         val started = try {
@@ -248,20 +258,21 @@ class NativeLocationService(
             running = false
             lastCallbackAtMillis = null
             throw cancelled
-        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+            // SecurityException, or anything a provider throws: report "not started"
+            // instead of staying marked running with no listener and no watchdog.
             false
         }
         if (!started) {
             running = false
             lastCallbackAtMillis = null
-            return false
         }
-        watchdogJob = scope.launch { watchdogLoop() }
-        return true
+        return started
     }
 
     private suspend fun stopLocked() {
         val wasRunning = running
+        wanted = false
         running = false
         lastCallbackAtMillis = null
         watchdogJob?.cancel()
@@ -286,5 +297,6 @@ class NativeLocationService(
     companion object {
         const val WATCHDOG_INTERVAL_MILLIS = 20_000L
         const val STALE_AFTER_MILLIS = 45_000L
+        const val DEFAULT_INTERVAL_MILLIS = 1_000L
     }
 }

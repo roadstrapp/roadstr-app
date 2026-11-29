@@ -45,7 +45,16 @@ class MainActivity : FlutterFragmentActivity() {
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             NativeNavigationBridge.FIXES_CHANNEL,
-        ).setStreamHandler(NativeNavigationFixStreamHandler())
+        ).setStreamHandler(fixStreamHandler)
+    }
+
+    // Flutter does not call onCancel when the engine is destroyed while Dart still listens, so
+    // the process-wide fix dispatcher kept every old engine alive (and fed it every GPS fix).
+    private val fixStreamHandler = NativeNavigationFixStreamHandler()
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        fixStreamHandler.onCancel(null)
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun startNativeForegroundGps(result: MethodChannel.Result) {
