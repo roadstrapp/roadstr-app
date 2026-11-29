@@ -1,6 +1,7 @@
 package app.roadstr.core.network
 
 import java.net.InetAddress
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,5 +57,37 @@ class PublicAddressPolicyTest {
     fun `an address of any other length is refused`() {
         assertFalse(PublicAddressPolicy.isPublic(ByteArray(0)))
         assertFalse(PublicAddressPolicy.isPublic(ByteArray(6)))
+    }
+
+    @Test
+    fun `Teredo and local-use NAT64 are refused`() {
+        assertFalse(isPublic("2001:0:4136:e378:8000:63bf:3fff:fdd2"))
+        assertFalse(isPublic("64:ff9b:1::a00:1"))
+        assertTrue(isPublic("2001:4860:4860::8888"))
+    }
+
+    @Test
+    fun `IP literal hosts are read the way the JVM connects to them`() {
+        // OkHttp skips the resolver for these, so the policy has to read them itself.
+        for (host in listOf(
+            "127.0.0.1", "10.0.0.1", "0.0.0.0", "127.1", "2130706433", "192.168.257",
+            "::1", "[::1]", "[fd00::1]", "[fe80::1]", "[::ffff:192.168.1.1]", "1.2.3.4.5", "999.1.1.1",
+        )) {
+            assertFalse(host, PublicAddressPolicy.isAllowedHost(host))
+        }
+        for (host in listOf("8.8.8.8", "[2606:4700::1111]", "example.com", "pay.example", "x1.example")) {
+            assertTrue(host, PublicAddressPolicy.isAllowedHost(host))
+        }
+    }
+
+    @Test
+    fun `shorthand IPv4 expands like the JVM`() {
+        for (host in listOf("127.1", "2130706433", "127.0.1", "10.1", "192.168.1.1")) {
+            assertTrue(
+                host,
+                PublicAddressPolicy.literalAddress(host)!!.contentEquals(InetAddress.getByName(host).address),
+            )
+        }
+        assertEquals(null, PublicAddressPolicy.literalAddress("example.com"))
     }
 }

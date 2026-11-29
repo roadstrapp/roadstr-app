@@ -1,15 +1,12 @@
 package app.roadstr.service.nostr
 
-import app.roadstr.core.network.PublicAddressPolicy
 import app.roadstr.core.protocol.lightning.LnurlProtocol
 import app.roadstr.core.protocol.nostr.BoundedJsonParser
-import java.net.InetAddress
+import app.roadstr.service.network.PublicNetworkGuard
 import java.net.Proxy
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -59,22 +56,11 @@ class OkHttpLnurlHttp(
         return parsed.entries.associate { (key, value) -> key.toString() to value }
     }
 
-    private object PublicOnlyDns : Dns {
-        override fun lookup(hostname: String): List<InetAddress> {
-            val addresses = Dns.SYSTEM.lookup(hostname)
-            if (addresses.isEmpty() || !addresses.all { PublicAddressPolicy.isPublic(it.address) }) {
-                throw UnknownHostException("not a public address")
-            }
-            return addresses
-        }
-    }
-
     companion object {
         private const val MAX_BYTES = 1024L * 1024L
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = PublicNetworkGuard.install(OkHttpClient.Builder())
             .proxy(Proxy.NO_PROXY)
-            .dns(PublicOnlyDns)
             .followRedirects(false)
             .followSslRedirects(false)
             .connectTimeout(4, TimeUnit.SECONDS)

@@ -59,16 +59,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.roadstr.R
-import app.roadstr.core.network.PublicAddressPolicy
+import app.roadstr.service.network.PublicNetworkGuard
 import app.roadstr.core.protocol.nostr.RoadCategoryWire
 import app.roadstr.core.ui.RoadstrSwitch
 import app.roadstr.core.ui.RoadEventCategoryIcon
 import java.io.ByteArrayOutputStream
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -436,15 +434,7 @@ private fun ProfileAvatar(public: Boolean, pictureUrl: String? = null) {
 }
 
 internal object NativeProfilePictureLoader {
-    private val publicDns = object : Dns {
-        override fun lookup(hostname: String) = Dns.SYSTEM.lookup(hostname).also { addresses ->
-            if (addresses.isEmpty() || addresses.any { !PublicAddressPolicy.isPublic(it.address) }) {
-                throw UnknownHostException("Profile image host is not public")
-            }
-        }
-    }
-    private val client = OkHttpClient.Builder()
-        .dns(publicDns)
+    private val client = PublicNetworkGuard.install(OkHttpClient.Builder())
         .followRedirects(false)
         .followSslRedirects(false)
         .callTimeout(8, TimeUnit.SECONDS)

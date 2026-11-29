@@ -1,5 +1,7 @@
 package app.roadstr.core.network
 
+import java.net.InetAddress
+
 /**
  * Whether a resolved IP address may be contacted on behalf of a remote,
  * attacker-supplied URL (a Lightning address, an LNURL, an NWC relay).
@@ -20,6 +22,57 @@ object PublicAddressPolicy {
         else -> false
     }
 
+    /**
+     * The address [host] stands for when it is written as an IP literal, read the
+     * way the JVM reads it. OkHttp connects to such a host directly and never
+     * asks its [okhttp3.Dns], so a public-only resolver alone does not stop
+     * `https://[::1]/`, `https://10.0.0.1/` or the shorthand `https://127.1/`.
+     *
+     * IPv6 is recognised by a colon (with or without brackets); IPv4 is any host
+     * made only of digits and dots, which is how OkHttp decides to skip the
+     * resolver. The 1-3 part forms the JVM accepts ("127.1", "2130706433") are
+     * expanded. A digits-and-dots host the JVM cannot read returns an empty
+     * array, which [isPublic] refuses. A host name returns null.
+     */
+    fun literalAddress(host: String): ByteArray? {
+        val bare = host.removePrefix("[").removeSuffix("]")
+        if (bare.isEmpty()) return null
+        if (':' in bare) {
+            // A colon means the JVM parses it as IPv6 and never resolves it.
+            return runCatching { InetAddress.getByName(bare).address }.getOrDefault(ByteArray(0))
+        }
+        if (!bare.all { it.isDigit() || it == '.' }) return null
+        return dottedIpv4(bare) ?: ByteArray(0)
+    }
+
+    /**
+     * False when [host] is an IP literal that is not public. Host names pass
+     * here: they are checked after resolution by the public-only resolver.
+     */
+    fun isAllowedHost(host: String): Boolean = literalAddress(host)?.let(::isPublic) ?: true
+
+    /** The JVM's dotted IPv4 forms: a, a.b, a.b.c and a.b.c.d, all decimal. */
+    private fun dottedIpv4(text: String): ByteArray? {
+        val parts = text.split('.')
+        if (parts.size !in 1..4 || parts.any { it.isEmpty() || it.length > 10 }) return null
+        val values = parts.map { it.toLong() }
+        val last = values.last()
+        val lastMax = when (parts.size) {
+            1 -> 0xFFFF_FFFFL
+            2 -> 0xFF_FFFFL
+            3 -> 0xFFFFL
+            else -> 0xFFL
+        }
+        if (values.dropLast(1).any { it > 0xFF } || last > lastMax) return null
+        val result = ByteArray(4)
+        values.dropLast(1).forEachIndexed { index, value -> result[index] = value.toByte() }
+        val tailBytes = 5 - parts.size
+        for (i in 0 until tailBytes) {
+            result[3 - i] = ((last shr (8 * i)) and 0xFF).toByte()
+        }
+        return result
+    }
+
     private fun isPublicV6(b: ByteArray): Boolean {
         // An IPv6 address can carry an IPv4 one: ::ffff:127.0.0.1 and
         // ::127.0.0.1 both reach loopback, and 64:ff9b::/96 does the same
@@ -33,6 +86,15 @@ object PublicAddressPolicy {
         val nat64 = b[0] == ZERO && b[1] == 0x64.toByte() && b[2] == FF && b[3] == 0x9b.toByte() &&
             (4 until 12).all { b[it] == ZERO }
         if (v4Mapped || v4Translated || v4Compatible || nat64) return isPublicV4(b, 12)
+
+        // Teredo (2001::/32) hides an obfuscated IPv4 client, and
+        // 64:ff9b:1::/48 is the local-use NAT64 prefix with the IPv4 address at
+        // a network-chosen offset. Neither is a destination a stranger's URL
+        // should reach, so both are refused outright.
+        val teredo = b[0] == 0x20.toByte() && b[1] == 0x01.toByte() && b[2] == ZERO && b[3] == ZERO
+        val localNat64 = b[0] == ZERO && b[1] == 0x64.toByte() && b[2] == FF && b[3] == 0x9b.toByte() &&
+            b[4] == ZERO && b[5] == 0x01.toByte()
+        if (teredo || localNat64) return false
 
         // 6to4 carries its IPv4 gateway immediately after 2002::/16. A local
         // or link-local embedded gateway is not a public destination.

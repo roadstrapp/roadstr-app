@@ -1,6 +1,6 @@
 package app.roadstr.service.offline
 
-import app.roadstr.core.network.PublicAddressPolicy
+import app.roadstr.service.network.PublicNetworkGuard
 import java.io.Closeable
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -8,14 +8,12 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
-import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.Properties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlin.coroutines.coroutineContext
@@ -61,21 +59,10 @@ class OkHttpOfflinePackageDownloadTransport(
     }
 
     companion object {
-        private fun publicOnlyClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun publicOnlyClient(): OkHttpClient = PublicNetworkGuard.install(OkHttpClient.Builder())
             .followRedirects(false)
             .followSslRedirects(false)
-            .dns(PublicOnlyDns)
             .build()
-
-        private object PublicOnlyDns : Dns {
-            override fun lookup(hostname: String): List<java.net.InetAddress> {
-                val addresses = Dns.SYSTEM.lookup(hostname)
-                if (addresses.isEmpty() || addresses.any { !PublicAddressPolicy.isPublic(it.address) }) {
-                    throw UnknownHostException("Package host did not resolve to a public address")
-                }
-                return addresses
-            }
-        }
     }
 }
 
