@@ -20,8 +20,9 @@ object GeoMath {
         cos(latitude * degreesToRadians)
 
     private fun wrapDeltaLongitude(delta: Double): Double {
-        var wrapped = ((delta + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
-        if (wrapped == -180.0 && delta > 0.0) wrapped = 180.0
+        if (delta in -180.0..180.0) return delta
+        var wrapped = delta % 360.0
+        if (wrapped > 180.0) wrapped -= 360.0 else if (wrapped < -180.0) wrapped += 360.0
         return wrapped
     }
 

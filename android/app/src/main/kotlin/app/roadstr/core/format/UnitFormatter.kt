@@ -24,10 +24,11 @@ class UnitFormatter(private val imperial: Boolean) {
             return if (roundedTenths < 100) "${fixedOne(roundedTenths / 10.0)} mi" else "${dartRound(miles)} mi"
         }
         val roundedMetres = dartRound(metres)
-        if (roundedMetres < 1000) return "$roundedMetres m"
-        val km = metres / 1000.0
-        val roundedTenths = dartRound(km * 10)
-        return if (roundedTenths < 100) "${fixedOne(roundedTenths / 10.0)} km" else "${dartRound(km)} km"
+        return if (roundedMetres < 1000) {
+            "$roundedMetres m"
+        } else {
+            "${fixedOne(metres / 1000)} km"
+        }
     }
 
     /**
