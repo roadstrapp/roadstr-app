@@ -188,7 +188,9 @@ class OfflinePackageManager(
         if ((!network.wifi || network.metered) && !allowMobileDataOnce) {
             return@withContext rejected(OfflineDownloadRejection.MobileDataConfirmationRequired)
         }
-        if (!hasSpace(artifact)) return@withContext rejected(OfflineDownloadRejection.InsufficientSpace)
+        if (!hasSpace(artifact, alreadyReceived = partialBytes(artifact))) {
+            return@withContext rejected(OfflineDownloadRejection.InsufficientSpace)
+        }
         downloadAndInstall(artifact, onProgress)
     }
 
@@ -237,34 +239,45 @@ class OfflinePackageManager(
         var validatorValue = journal?.validator
         if (received > 0 && validatorValue == null) {
             received = 0
-            files.part.writeBytes(ByteArray(0))
         }
-        val response = try {
-            transport.open(artifact.url, received, validatorValue)
-        } catch (_: IOException) {
-            return rejected(OfflineDownloadRejection.TransportFailure)
-        }
-        response.use {
-            if (!response.contentEncoding.isNullOrBlank() && response.contentEncoding != "identity") {
-                return rejected(OfflineDownloadRejection.InvalidServerResponse)
-            }
-            if (received > 0 && response.statusCode == HTTP_OK) {
-                received = 0
-                validatorValue = null
-                files.part.writeBytes(ByteArray(0))
-            } else if (!validResponse(response, received, artifact.sizeBytes, validatorValue)) {
-                return rejected(OfflineDownloadRejection.InvalidServerResponse)
-            }
-            val newValidator = response.etag ?: response.lastModified ?: validatorValue
-            validatorValue = newValidator
-            val journalValue = DownloadJournal(artifact.id, artifact.version, artifact.sizeBytes, received, newValidator)
-            writeJournal(files.journal, journalValue)
-            try {
-                stream(response.body, files.part, received, artifact.sizeBytes, files.journal, journalValue, onProgress)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
+        // Starting from zero over a leftover part (missing journal, or a new manifest size)
+        // must shorten it: RandomAccessFile overwrites in place and would keep the old tail.
+        if (received == 0L && files.part.exists()) files.part.writeBytes(ByteArray(0))
+        // A part that is already complete goes straight to the checks: asking for
+        // `bytes=<size>-` only earns a 416 and the download stayed failed for ever.
+        if (received == 0L || received < artifact.sizeBytes) {
+            val response = try {
+                transport.open(artifact.url, received, validatorValue)
             } catch (_: IOException) {
                 return rejected(OfflineDownloadRejection.TransportFailure)
+            }
+            response.use {
+                if (response.statusCode == HTTP_RANGE_NOT_SATISFIABLE) {
+                    // The server no longer has what the journal describes: start over next time.
+                    discardPartial(artifact)
+                    return rejected(OfflineDownloadRejection.InvalidServerResponse)
+                }
+                if (!response.contentEncoding.isNullOrBlank() && response.contentEncoding != "identity") {
+                    return rejected(OfflineDownloadRejection.InvalidServerResponse)
+                }
+                if (received > 0 && response.statusCode == HTTP_OK) {
+                    received = 0
+                    validatorValue = null
+                    files.part.writeBytes(ByteArray(0))
+                } else if (!validResponse(response, received, artifact.sizeBytes, validatorValue)) {
+                    return rejected(OfflineDownloadRejection.InvalidServerResponse)
+                }
+                val newValidator = response.etag ?: response.lastModified ?: validatorValue
+                validatorValue = newValidator
+                val journalValue = DownloadJournal(artifact.id, artifact.version, artifact.sizeBytes, received, newValidator)
+                writeJournal(files.journal, journalValue)
+                try {
+                    stream(response.body, files.part, received, artifact.sizeBytes, files.journal, journalValue, onProgress)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: IOException) {
+                    return rejected(OfflineDownloadRejection.TransportFailure)
+                }
             }
         }
         val actualSha256 = sha256(files.part)
@@ -281,7 +294,10 @@ class OfflinePackageManager(
             discardPartial(artifact)
             return rejected(OfflineDownloadRejection.ArtifactInvalid)
         }
-        if (!hasSpace(artifact)) return rejected(OfflineDownloadRejection.InsufficientSpace)
+        // The package is on disk already and activation is a rename: only the metadata and
+        // the safety margin still need room. Counting the whole package again failed big
+        // downloads at 100%.
+        if (freeBytes() < MINIMUM_SAFETY_BYTES) return rejected(OfflineDownloadRejection.InsufficientSpace)
         return activate(files, artifact.copy(sha256 = actualSha256, sourceValidator = null))
     }
 
@@ -297,18 +313,40 @@ class OfflinePackageManager(
         RandomAccessFile(part, "rw").use { output ->
             output.seek(start)
             var received = start
+            var journaled = start
+            var journaledAt = clockMillis()
             val buffer = ByteArray(BUFFER_BYTES)
-            while (true) {
-                coroutineContext.ensureActive()
-                val count = input.read(buffer)
-                if (count < 0) break
-                if (received > expected - count) throw IOException("Package exceeds manifest size")
-                output.write(buffer, 0, count)
-                received += count
-                writeJournal(journalFile, journal.copy(receivedBytes = received))
-                onProgress(received, expected)
+            try {
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (received > expected - count) throw IOException("Package exceeds manifest size")
+                    output.write(buffer, 0, count)
+                    received += count
+                    // The journal used to be rewritten and fsynced on every read (about 250,000
+                    // times for 2 GB). Now every few MB or seconds, and only after the part itself
+                    // is synced, so the journal never claims bytes that are not on disk.
+                    if (received - journaled >= JOURNAL_EVERY_BYTES || clockMillis() - journaledAt >= JOURNAL_EVERY_MILLIS) {
+                        output.fd.sync()
+                        writeJournal(journalFile, journal.copy(receivedBytes = received))
+                        journaled = received
+                        journaledAt = clockMillis()
+                    }
+                    onProgress(received, expected)
+                }
+            } catch (failure: Throwable) {
+                // A dropped connection or a cancel keeps what did arrive resumable.
+                if (received != journaled) {
+                    runCatching {
+                        output.fd.sync()
+                        writeJournal(journalFile, journal.copy(receivedBytes = received))
+                    }
+                }
+                throw failure
             }
             output.fd.sync()
+            if (received != journaled) writeJournal(journalFile, journal.copy(receivedBytes = received))
         }
     }
 
@@ -319,8 +357,12 @@ class OfflinePackageManager(
             OfflineDatasetType.MbTilesMap -> "mbtiles"
             OfflineDatasetType.SearchIndex -> "bin"
         }
-        val finalFile = File(packages, "${artifact.id}-${artifact.version}.$extension")
-        val metadataFile = File(metadata, "${artifact.id}-${artifact.version}.json")
+        // A unique name per install: reinstalling the same version used to rename over the
+        // active file, and a failed pointer write then deleted the only copy. The old file
+        // stays in place until the new pointer is written, then removeInactiveVersions drops it.
+        val token = "r${clockMillis()}"
+        val finalFile = File(packages, "${artifact.id}-${artifact.version}.$token.$extension")
+        val metadataFile = File(metadata, "${artifact.id}-${artifact.version}.$token.json")
         if (!atomicWrite(metadataFile, OfflinePackageManifestProtocol.encodeArtifact(artifact))) {
             return rejected(OfflineDownloadRejection.ArtifactInvalid)
         }
@@ -389,11 +431,17 @@ class OfflinePackageManager(
         return length == null || length in 0..(expected - start)
     }
 
-    private fun hasSpace(artifact: OfflinePackageArtifact): Boolean {
+    private fun hasSpace(artifact: OfflinePackageArtifact, alreadyReceived: Long = 0L): Boolean {
         val tenPercent = artifact.installedSizeBytes / 10
         val margin = maxOf(tenPercent, MINIMUM_SAFETY_BYTES)
         val required = safeSum(artifact.installedSizeBytes, artifact.sizeBytes, margin) ?: return false
-        return freeBytes() >= required
+        // Bytes of a resumable part are already on disk and already counted as used.
+        return freeBytes() >= required - alreadyReceived.coerceIn(0L, artifact.sizeBytes)
+    }
+
+    private fun partialBytes(artifact: OfflinePackageArtifact): Long {
+        val files = downloadFiles(artifact)
+        return readJournal(files.journal, artifact)?.receivedBytes?.coerceAtMost(files.part.length()) ?: 0L
     }
 
     private fun safeSum(vararg values: Long): Long? {
@@ -486,6 +534,9 @@ class OfflinePackageManager(
         const val HTTP_OK = 200
         const val HTTP_PARTIAL = 206
         const val BUFFER_BYTES = 64 * 1024
+        const val JOURNAL_EVERY_BYTES = 4L * 1024 * 1024
+        const val JOURNAL_EVERY_MILLIS = 2_000L
+        const val HTTP_RANGE_NOT_SATISFIABLE = 416
         const val MINIMUM_SAFETY_BYTES = 256L * 1024 * 1024
         const val POINTER_SUFFIX = ".pointer"
         val CONTENT_RANGE = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")

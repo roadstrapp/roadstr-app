@@ -245,6 +245,73 @@ class OfflinePackageManagerTest {
         assertEquals(north.size.toLong(), java.io.File(left.filePath).length())
     }
 
+    @Test
+    fun `a complete part is verified and activated without another request`() = runBlocking {
+        val bytes = packageBytes(21)
+        val root = temporary.newFolder()
+        val transport = QueueTransport(response(200, bytes, etag = "v1"))
+        val calls = intArrayOf(0)
+        // The download finishes but activation is refused, leaving a complete part behind.
+        val first = OfflinePackageManager(root, transport, freeBytes = { if (calls[0]++ == 0) Long.MAX_VALUE else 0L })
+        assertEquals(
+            OfflineInstallOutcome.Rejected(OfflineDownloadRejection.InsufficientSpace),
+            first.install(artifact(1, bytes), WIFI),
+        )
+        // A retry used to ask for bytes=1024- and fail on the 416 for ever. The queue holds
+        // no second response, so any request now would throw.
+        val retry = OfflinePackageManager(root, transport, freeBytes = { Long.MAX_VALUE })
+        assertTrue(retry.install(artifact(1, bytes), WIFI) is OfflineInstallOutcome.Installed)
+        assertEquals(listOf(0L), transport.starts)
+    }
+
+    @Test
+    fun `after the download only the safety margin has to be free`() = runBlocking {
+        val bytes = packageBytes(22)
+        val calls = intArrayOf(0)
+        val manager = OfflinePackageManager(
+            temporary.newFolder(),
+            QueueTransport(response(200, bytes, etag = "v1")),
+            // Enough for the pre-check; afterwards the package itself takes the space.
+            freeBytes = { if (calls[0]++ == 0) Long.MAX_VALUE else 256L * 1024 * 1024 + 1 },
+        )
+        assertTrue(manager.install(artifact(1, bytes), WIFI) is OfflineInstallOutcome.Installed)
+    }
+
+    @Test
+    fun `a fresh download over a longer leftover part shortens it`() = runBlocking {
+        // Routing packages are tar files (whole 512-byte blocks), hence the sizes.
+        val first = ByteArray(1_536) { index -> if (index == 0) 23 else (index % 251).toByte() }
+        val smaller = packageBytes(24)
+        val transport = QueueTransport(
+            response(200, ByteArrayInputStream(first), first.size.toLong(), "v1")
+                .copy(body = FailingInputStream(first, 1_300)),
+            response(200, smaller, etag = "v2"),
+        )
+        val manager = manager(transport)
+        manager.install(artifact(1, first), WIFI)
+        // Same id and version, new size: the journal no longer matches and it starts from zero.
+        assertTrue(manager.install(artifact(1, smaller), WIFI) is OfflineInstallOutcome.Installed)
+        assertEquals(1_024L, java.io.File(manager.installed().single().filePath).length())
+    }
+
+    @Test
+    fun `reinstalling the same version leaves exactly one active copy`() = runBlocking {
+        val bytes = packageBytes(25)
+        val root = temporary.newFolder()
+        val manager = OfflinePackageManager(
+            root,
+            QueueTransport(response(200, bytes, etag = "v1"), response(200, bytes, etag = "v1")),
+            freeBytes = { Long.MAX_VALUE },
+        )
+        assertTrue(manager.install(artifact(1, bytes), WIFI) is OfflineInstallOutcome.Installed)
+        val firstPath = manager.installed().single().filePath
+        assertTrue(manager.install(artifact(1, bytes), WIFI) is OfflineInstallOutcome.Installed)
+        val installed = manager.installed().single()
+        assertTrue(java.io.File(installed.filePath).isFile)
+        assertFalse(java.io.File(firstPath).exists() && firstPath != installed.filePath)
+    }
+
+
     private fun manager(transport: QueueTransport): OfflinePackageManager = OfflinePackageManager(
         temporary.newFolder(),
         transport,

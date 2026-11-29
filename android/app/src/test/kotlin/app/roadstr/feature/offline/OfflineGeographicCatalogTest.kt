@@ -76,6 +76,53 @@ class OfflineGeographicCatalogTest {
         )
     }
 
+    @Test
+    fun `a country the provider files under another parent appears once`() {
+        // Geofabrik puts Mexico under north-america; the curated tree has it under central America.
+        val seed = OfflineGeographicCatalog.world()
+        val mexico = OfflineGeographicCatalog.find(seed, "mx")
+        assertTrue(mexico != null)
+        val provider = OfflineCatalogNode(
+            id = "world",
+            name = "World",
+            kind = OfflineCatalogNode.Kind.Root,
+            children = listOf(
+                OfflineCatalogNode(
+                    id = "america",
+                    name = "America",
+                    kind = OfflineCatalogNode.Kind.Continent,
+                    children = listOf(
+                        OfflineCatalogNode(
+                            id = "north-america",
+                            name = "North America",
+                            kind = OfflineCatalogNode.Kind.Macroregion,
+                            children = listOf(mexico!!.copy(children = emptyList())),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val merged = OfflineGeographicCatalog.mergeProviderWorld(provider)
+        fun count(node: OfflineCatalogNode, id: String): Int =
+            (if (node.id == id) 1 else 0) + node.children.sumOf { count(it, id) }
+        assertEquals(1, count(merged, "mx"))
+    }
+
+    @Test
+    fun `a selection never includes packages that are already installed`() {
+        val root = OfflineGeographicCatalog.world()
+        val installedPackage = artifact("northern-package", "it-north", 100L)
+        val missing = artifact("central-package", "it-central", 100L)
+        val selection = OfflineGeographicCatalog.selection(
+            root,
+            setOf("it"),
+            listOf(installedPackage, missing),
+            listOf(app.roadstr.service.offline.InstalledOfflinePackage(installedPackage, "/x", 0L)),
+        )
+        assertEquals(listOf("central-package"), selection.artifacts.map { it.id })
+        assertEquals(100L, selection.downloadBytes)
+    }
+
     private fun polygon(latitude: Double, longitude: Double): OfflineCoverageArea = OfflineCoverageArea.Polygon(
         listOf(listOf(
             OfflineCoveragePoint(latitude, longitude),

@@ -116,6 +116,8 @@ fun NativeOfflinePackagesPanel(
     val currentNode = currentPath.lastOrNull() ?: catalog
     val searchResults = OfflineGeographicCatalog.search(catalog, searchQuery)
     val selection = OfflineGeographicCatalog.selection(catalog, selectedIds, availableArtifacts, snapshot.installed)
+    val installedIds = snapshot.installed.mapTo(hashSetOf()) { it.artifact.id }
+    val anyBusy = snapshot.busyPackageId != null
     val manifestGroups = OfflineGeographicCatalog.groupManifestArtifacts(availableArtifacts, manifestSearchQuery)
 
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -206,7 +208,7 @@ fun NativeOfflinePackagesPanel(
                                     busy = snapshot.busyPackageId != null,
                                     onChecked = { checked -> selectedIds = if (checked) selectedIds + node.id else selectedIds - node.id },
                                     onNavigate = { pathIds = targetPath + node.id },
-                                    onDownload = { plan -> onDownloadSelected(plan.artifacts) },
+                                    onDownload = { plan -> onDownloadSelected(plan.artifacts.filterNot { it.id in installedIds }) },
                                 )
                             }
                         }
@@ -225,7 +227,7 @@ fun NativeOfflinePackagesPanel(
                             pathLabel = result.path.drop(1).joinToString(" › ") { it.name },
                             onChecked = { checked -> selectedIds = if (checked) selectedIds + result.node.id else selectedIds - result.node.id },
                             onNavigate = { pathIds = result.path.drop(1).map { it.id }; searchQuery = "" },
-                            onDownload = { plan -> onDownloadSelected(plan.artifacts) },
+                            onDownload = { plan -> onDownloadSelected(plan.artifacts.filterNot { it.id in installedIds }) },
                         )
                     }
                 }
@@ -253,7 +255,10 @@ fun NativeOfflinePackagesPanel(
                 item { Text(stringResource(R.string.native_offline_no_installed)) }
             } else {
                 item { Text(stringResource(R.string.native_offline_downloaded_areas), fontWeight = FontWeight.SemiBold) }
-                items(snapshot.installed, key = { "installed:${it.artifact.id}" }) { value -> PackageCard(value.artifact, true, null) { onDelete(value.artifact.id) } }
+                items(snapshot.installed, key = { "installed:${it.artifact.id}" }) { value ->
+                    // Deleting while a download runs could remove the file being installed.
+                    PackageCard(value.artifact, true, null, enabled = !anyBusy) { onDelete(value.artifact.id) }
+                }
             }
             item { TextButton(onClick = { advancedVisible = !advancedVisible }) { Text(stringResource(R.string.native_offline_catalog_advanced)) } }
             if (advancedVisible || snapshot.provider == OfflineMapProvider.RoadstrManifest) {
@@ -289,14 +294,18 @@ fun NativeOfflinePackagesPanel(
                             }
                             items(group.artifacts, key = { "manifest:${it.id}" }) { artifact ->
                                 val progress = snapshot.progress.takeIf { snapshot.busyPackageId == artifact.id }
-                                PackageCard(artifact, false, progress) { if (progress == null) onDownload(artifact, false) else onCancelDownload() }
+                                // Starting another package cancelled the running one; only its own
+                                // cancel stays available while something downloads.
+                                PackageCard(artifact, false, progress, enabled = progress != null || !anyBusy) {
+                                    if (progress == null) onDownload(artifact, false) else onCancelDownload()
+                                }
                             }
                         }
                     }
                 }
             }
             snapshot.mobileConfirmation?.let { artifact ->
-                item { OutlinedButton(onClick = { onDownload(artifact, true) }, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp)) { Text(stringResource(R.string.native_offline_mobile_once)) } }
+                item { OutlinedButton(onClick = { onDownload(artifact, true) }, enabled = !anyBusy, modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp)) { Text(stringResource(R.string.native_offline_mobile_once)) } }
             }
         }
     }
@@ -327,7 +336,8 @@ private fun CatalogAreaCard(
     val selectable = plan.artifacts.isNotEmpty() && plan.availability != OfflineCatalogAvailability.Installed
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = selected, onCheckedChange = onChecked, enabled = !busy && selectable)
+            // A ticked area that has since been installed must still be clearable.
+            Checkbox(checked = selected, onCheckedChange = onChecked, enabled = !busy && (selectable || selected))
             Column(Modifier.weight(1f).clickable(onClick = onNavigate).padding(horizontal = 6.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(node.name, fontWeight = FontWeight.SemiBold)
                 pathLabel?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall) }
@@ -398,7 +408,13 @@ private fun OfflineDownloadProgressCard(
 }
 
 @Composable
-private fun PackageCard(artifact: OfflinePackageArtifact, installed: Boolean, progress: Double?, onAction: () -> Unit) {
+private fun PackageCard(
+    artifact: OfflinePackageArtifact,
+    installed: Boolean,
+    progress: Double?,
+    enabled: Boolean = true,
+    onAction: () -> Unit,
+) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(artifact.label?.takeIf(String::isNotBlank) ?: artifact.id, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -410,7 +426,7 @@ private fun PackageCard(artifact: OfflinePackageArtifact, installed: Boolean, pr
                 Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(progress = { progress.toFloat() }, modifier = Modifier.size(28.dp)); Text("${(progress * 100).toInt()}%", Modifier.padding(start = 12.dp)) }
                 OutlinedButton(onClick = onAction, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.native_offline_cancel_download)) }
             } else {
-                OutlinedButton(onClick = onAction, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (installed) R.string.native_saved_routes_delete else R.string.native_offline_download)) }
+                OutlinedButton(onClick = onAction, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (installed) R.string.native_saved_routes_delete else R.string.native_offline_download)) }
             }
         }
     }

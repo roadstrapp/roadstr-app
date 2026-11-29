@@ -228,10 +228,13 @@ object OfflineGeographicCatalog {
         val selected = selectedIds.flatMap { id -> find(root, id)?.let { plan(it, artifacts, installed).artifacts }.orEmpty() }
             .distinctBy { it.id }
         val installedIds = installed.mapTo(hashSetOf()) { it.artifact.id }
+        // Only what is missing is downloaded; an installed package in a partly installed
+        // region used to be fetched again before the missing one.
+        val missing = selected.filterNot { it.id in installedIds }
         return OfflineCatalogDownloadPlan(
-            artifacts = selected,
-            downloadBytes = selected.filterNot { it.id in installedIds }.sumOf { it.sizeBytes },
-            installedBytes = selected.filterNot { it.id in installedIds }.sumOf { it.installedSizeBytes },
+            artifacts = missing,
+            downloadBytes = missing.sumOf { it.sizeBytes },
+            installedBytes = missing.sumOf { it.installedSizeBytes },
         )
     }
 
@@ -252,14 +255,18 @@ object OfflineGeographicCatalog {
             }
             visit(providerWorld)
         }
-        fun merge(seedNode: OfflineCatalogNode): OfflineCatalogNode {
-            val seedIds = buildSet {
-                fun collect(node: OfflineCatalogNode) {
-                    add(node.id)
-                    node.children.forEach(::collect)
-                }
-                collect(seedNode)
+        // Every curated id in the whole world, not just under the node being merged:
+        // Geofabrik files some countries under another parent than the curated tree
+        // (mx under north-america, cu under central-america, tr under europe), and a
+        // per-subtree set let them in twice, which crashed the search list on a duplicate key.
+        val seedIds = buildSet {
+            fun collect(node: OfflineCatalogNode) {
+                add(node.id)
+                node.children.forEach(::collect)
             }
+            collect(seed)
+        }
+        fun merge(seedNode: OfflineCatalogNode): OfflineCatalogNode {
             val provider = providerIndex[seedNode.id]
             val curated = seedNode.children.map(::merge)
             fun prune(node: OfflineCatalogNode): OfflineCatalogNode? {

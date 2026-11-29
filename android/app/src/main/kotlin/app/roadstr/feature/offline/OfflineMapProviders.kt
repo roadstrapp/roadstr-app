@@ -59,10 +59,17 @@ class OfflineMapProviderClient(
 
     suspend fun loadGeofabrik(): OfflineProviderCatalog = withContext(Dispatchers.IO) {
         val downloaded = runCatching { downloadIndex() }
-        val bytes = downloaded.getOrNull() ?: cacheFile.takeIf(File::isFile)?.readBytes()
+        // Parse before caching: a captive portal or CDN error page answered 200 used to
+        // overwrite the last good index, and every later offline launch failed on it.
+        downloaded.getOrNull()?.let { fresh ->
+            runCatching { parseGeofabrik(fresh, false) }.getOrNull()?.let { parsed ->
+                persistCache(fresh)
+                return@withContext parsed
+            }
+        }
+        val cached = cacheFile.takeIf(File::isFile)?.readBytes()
             ?: throw downloaded.exceptionOrNull() ?: IOException("Geofabrik catalog is unavailable")
-        if (downloaded.isSuccess) persistCache(bytes)
-        parseGeofabrik(bytes, downloaded.isFailure)
+        parseGeofabrik(cached, true)
     }
 
     suspend fun prepareForInstall(artifact: OfflinePackageArtifact): OfflinePackageArtifact =
