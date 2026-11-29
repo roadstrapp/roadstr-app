@@ -96,9 +96,62 @@ class NativeNavigationHudPresentationTest {
 
         assertEquals("1.3 km", snapshot.current?.distanceLabel)
         assertTrue(requireNotNull(snapshot.current).prominentDistance)
+        assertFalse(requireNotNull(snapshot.current).imminentDistance)
         assertEquals("A4", snapshot.current?.roadName)
         assertEquals("turn left", snapshot.next?.instruction)
         assertEquals("3.4 km", snapshot.next?.distanceLabel)
+        assertFalse(requireNotNull(snapshot.next).imminentDistance)
+    }
+
+    @Test
+    fun `imminent maneuver flag follows the rounded label on current step only`() {
+        val route = route(
+            listOf(
+                step(instruction = "Turn right", modifier = "right", distance = 400.0),
+                step(instruction = "Turn left", modifier = "left", distance = 80.0),
+            ),
+        )
+
+        val approaching = NativeNavigationHudPresenter.project(
+            1,
+            input(route, distanceToManeuverM = 175.0),
+            nowLabel = "Now",
+        )
+        assertEquals("200 m", approaching.current?.distanceLabel)
+        assertFalse(requireNotNull(approaching.current).imminentDistance)
+
+        val imminent = NativeNavigationHudPresenter.project(
+            2,
+            input(route, distanceToManeuverM = 174.0),
+            nowLabel = "Now",
+        )
+        assertEquals("150 m", imminent.current?.distanceLabel)
+        assertTrue(requireNotNull(imminent.current).imminentDistance)
+        assertFalse(requireNotNull(imminent.next).imminentDistance)
+
+        val immediate = NativeNavigationHudPresenter.project(
+            3,
+            input(route, distanceToManeuverM = 30.0),
+            nowLabel = "Now",
+        )
+        assertEquals("Now", immediate.current?.distanceLabel)
+        assertTrue(requireNotNull(immediate.current).imminentDistance)
+
+        val imperialApproaching = NativeNavigationHudPresenter.project(
+            4,
+            input(route, distanceToManeuverM = 168.0, imperial = true),
+            nowLabel = "Now",
+        )
+        assertEquals("600 ft", imperialApproaching.current?.distanceLabel)
+        assertFalse(requireNotNull(imperialApproaching.current).imminentDistance)
+
+        val imperialImminent = NativeNavigationHudPresenter.project(
+            5,
+            input(route, distanceToManeuverM = 167.0, imperial = true),
+            nowLabel = "Now",
+        )
+        assertEquals("500 ft", imperialImminent.current?.distanceLabel)
+        assertTrue(requireNotNull(imperialImminent.current).imminentDistance)
     }
 
     @Test

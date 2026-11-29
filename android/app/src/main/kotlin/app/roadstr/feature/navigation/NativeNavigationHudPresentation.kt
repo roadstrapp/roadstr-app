@@ -76,6 +76,7 @@ data class NativeNavigationStepPresentation(
     val distanceLabel: String,
     val prominentDistance: Boolean,
     val maneuver: NativeManeuverVisual,
+    val imminentDistance: Boolean = false,
 )
 
 data class NativeNavigationHudInput(
@@ -165,6 +166,7 @@ object NativeNavigationHudPresenter {
             distanceLabel = formatter.formatManeuverDistance(distance, nowLabel),
             prominentDistance = currentStep.distanceM > 2_000 &&
                 currentStep.direction.lowercase(Locale.ROOT).trim() in longStraightDirections,
+            imminentDistance = distance < if (input.imperial) IMMINENT_LABEL_LIMIT_IMPERIAL_M else IMMINENT_LABEL_LIMIT_METRIC_M,
         )
         val nextStep = input.route.steps.getOrNull(input.stepIndex + 1)
             ?.takeUnless { it.direction.lowercase(Locale.ROOT).trim() == "arrive" }
@@ -174,6 +176,7 @@ object NativeNavigationHudPresenter {
                 index = input.stepIndex + 1,
                 distanceLabel = formatter.formatDistance(currentStep.distanceM),
                 prominentDistance = false,
+                imminentDistance = false,
             ).copy(instruction = uncapitalised(clean(it.instruction, 1_000)))
         }
         val remainingDistance = input.remainingDistanceM.takeIf { it > 0 }
@@ -261,11 +264,18 @@ object NativeNavigationHudPresenter {
         return value.replaceFirstChar { it.lowercase(Locale.ROOT) }
     }
 
+    // "Imminent" switches on exactly where the rounded countdown label does, so the highlight
+    // never appears while the readout stays the same: below 175 m the metric label reads
+    // "150 m" or less, below 550 ft the imperial label reads "500 ft" or less.
+    private const val IMMINENT_LABEL_LIMIT_METRIC_M = 175.0
+    private const val IMMINENT_LABEL_LIMIT_IMPERIAL_M = 550 * 0.3048
+
     private fun step(
         value: RoutingResponseStep,
         index: Int,
         distanceLabel: String,
         prominentDistance: Boolean,
+        imminentDistance: Boolean,
     ): NativeNavigationStepPresentation {
         val direction = value.direction.lowercase(Locale.ROOT).trim()
         val arrival = if (direction == "arrive") {
@@ -285,6 +295,7 @@ object NativeNavigationHudPresenter {
             distanceLabel = distanceLabel,
             prominentDistance = prominentDistance,
             maneuver = maneuver(value),
+            imminentDistance = imminentDistance,
         )
     }
 

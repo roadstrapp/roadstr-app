@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -29,6 +30,8 @@ import app.roadstr.R
 import app.roadstr.core.ui.RoadstrGlassBox
 import app.roadstr.core.ui.RoadstrGlassLevel
 import app.roadstr.core.ui.RoadstrIconButton
+import app.roadstr.feature.navigation.NavigationHudMetrics
+import app.roadstr.feature.navigation.isDarkHudSurface
 import kotlin.math.roundToInt
 
 @Composable
@@ -99,27 +102,44 @@ fun NativeMapNavigationControls(
     // In landscape there is no room for a column between the guidance buttons and the summary panel.
     horizontal: Boolean = false,
 ) {
+    val darkSurface = isDarkHudSurface()
+    val accentTint = NavigationHudMetrics.highContrastAccent(MaterialTheme.colorScheme.primary, darkSurface)
+    val reportTint = if (darkSurface) Color(0xFFFB_BF24) else Color(0xFFD9_7706)
     val buttons: @Composable () -> Unit = {
         MapControlButton(
             description = stringResource(R.string.native_map_compass),
+            level = RoadstrGlassLevel.Strong,
             onClick = onToggleHeading,
         ) {
             Icon(
                 Icons.Outlined.CompassCalibration,
                 contentDescription = null,
-                tint = if (headingActive) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (headingActive) accentTint
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                 modifier = Modifier.graphicsLayer(rotationZ = -bearingDegrees),
             )
         }
-        MapControlButton(description = stringResource(R.string.native_map_my_location), onClick = onRecenter) {
-            Icon(Icons.Outlined.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        MapControlButton(
+            description = stringResource(R.string.native_map_my_location),
+            level = RoadstrGlassLevel.Strong,
+            onClick = onRecenter,
+        ) {
+            Icon(Icons.Outlined.MyLocation, contentDescription = null, tint = accentTint)
         }
-        MapControlButton(description = stringResource(R.string.native_map_report_event), onClick = onReport) {
-            Icon(Icons.Outlined.ReportProblem, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        MapControlButton(
+            description = stringResource(R.string.native_map_report_event),
+            level = RoadstrGlassLevel.Strong,
+            borderColor = reportTint.copy(alpha = 0.62f),
+            onClick = onReport,
+        ) {
+            Icon(Icons.Outlined.ReportProblem, contentDescription = null, tint = reportTint)
         }
-        MapControlButton(description = stringResource(R.string.native_map_add_stop), onClick = onAddWaypoint) {
-            Icon(Icons.Outlined.AddLocationAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        MapControlButton(
+            description = stringResource(R.string.native_map_add_stop),
+            level = RoadstrGlassLevel.Strong,
+            onClick = onAddWaypoint,
+        ) {
+            Icon(Icons.Outlined.AddLocationAlt, contentDescription = null, tint = accentTint)
         }
     }
     if (horizontal) {
@@ -172,11 +192,15 @@ fun NativeMapFreeDriveControls(
 @Composable
 private fun MapControlButton(
     description: String,
+    level: RoadstrGlassLevel = RoadstrGlassLevel.Medium,
+    borderColor: Color? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     RoadstrIconButton(
         contentDescription = description,
+        level = level,
+        borderColor = borderColor,
         onClick = onClick,
         modifier = Modifier.semantics { contentDescription = description },
     ) { content() }

@@ -66,6 +66,7 @@ fun RoadstrGlassSurface(
     level: RoadstrGlassLevel = RoadstrGlassLevel.Medium,
     shape: Shape = RoundedCornerShape(22.dp),
     padding: Dp = 0.dp,
+    borderColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -84,7 +85,10 @@ fun RoadstrGlassSurface(
             ),
         shape = shape,
         color = Color.Transparent,
-        border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = borderAlpha)),
+        border = BorderStroke(
+            0.9.dp,
+            borderColor ?: MaterialTheme.colorScheme.primary.copy(alpha = borderAlpha),
+        ),
     ) {
         Row(
             modifier = Modifier
@@ -102,6 +106,7 @@ fun RoadstrGlassBox(
     level: RoadstrGlassLevel = RoadstrGlassLevel.Medium,
     shape: Shape = RoundedCornerShape(22.dp),
     padding: Dp = 0.dp,
+    borderColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -118,7 +123,10 @@ fun RoadstrGlassBox(
             ),
         shape = shape,
         color = Color.Transparent,
-        border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = borderAlpha)),
+        border = BorderStroke(
+            0.9.dp,
+            borderColor ?: MaterialTheme.colorScheme.primary.copy(alpha = borderAlpha),
+        ),
     ) {
         Box(
             modifier = Modifier
@@ -167,14 +175,17 @@ fun RoadstrIconButton(
     contentDescription: String,
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.primary,
+    level: RoadstrGlassLevel = RoadstrGlassLevel.Medium,
+    borderColor: Color? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     RoadstrGlassSurface(
         modifier = modifier.size(48.dp),
-        level = RoadstrGlassLevel.Medium,
+        level = level,
         shape = CircleShape,
         padding = 0.dp,
+        borderColor = borderColor,
         onClick = onClick,
     ) {
         Box(

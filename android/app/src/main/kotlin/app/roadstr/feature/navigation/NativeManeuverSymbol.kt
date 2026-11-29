@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -36,18 +37,23 @@ fun NativeManeuverSymbol(
     modifier: Modifier = Modifier,
     showBackground: Boolean = true,
 ) {
+    val darkSurface = isDarkHudSurface()
+    val primary = MaterialTheme.colorScheme.primary
+    // On the solid accent tile, pick ink by the accent's luminance (dark ink on Bitcoin orange,
+    // white on Nostr purple), the same rule as the imminent distance pill beside it.
+    val onTile = NavigationHudMetrics.onAccentColor(primary)
     val accent = if (showBackground) {
-        MaterialTheme.colorScheme.onPrimary
+        onTile
     } else {
-        MaterialTheme.colorScheme.primary
+        NavigationHudMetrics.highContrastAccent(primary, darkSurface)
     }
     val muted = if (showBackground) {
-        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.34f)
+        onTile.copy(alpha = 0.38f)
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.34f)
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
     }
     val surface = if (showBackground) {
-        MaterialTheme.colorScheme.primary
+        NavigationHudMetrics.maneuverExitChipColor(primary)
     } else {
         MaterialTheme.colorScheme.surfaceVariant
     }
@@ -60,8 +66,8 @@ fun NativeManeuverSymbol(
                     Modifier.background(
                         Brush.linearGradient(
                             listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                                primary,
+                                lerp(primary, Color.Black, 0.18f),
                             ),
                         ),
                     )
@@ -80,15 +86,15 @@ fun NativeManeuverSymbol(
         if (visual.kind == NativeManeuverKind.Roundabout && visual.roundaboutExit != null) {
             Box(
                 modifier = Modifier
-                    .background(surface.copy(alpha = 0.82f), RoundedCornerShape(50))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                    .background(surface.copy(alpha = 0.92f), RoundedCornerShape(50))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = visual.roundaboutExit.toString(),
                     color = accent,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Black,
                 )
             }
         }
@@ -100,7 +106,7 @@ private class ManeuverDrawScope(
     private val accent: Color,
     private val muted: Color,
 ) {
-    private fun stroke(color: Color, width: Float = 9f) = Stroke(
+    private fun stroke(color: Color, width: Float = 10.5f) = Stroke(
         width = width,
         cap = StrokeCap.Round,
         join = StrokeJoin.Round,
@@ -108,10 +114,10 @@ private class ManeuverDrawScope(
 
     private fun route(path: Path) = scope.drawPath(path, accent, style = stroke(accent))
 
-    private fun alternative(path: Path, width: Float = 7f) =
+    private fun alternative(path: Path, width: Float = 7.5f) =
         scope.drawPath(path, muted, style = stroke(muted, width))
 
-    private fun arrow(tip: Offset, angle: Double, length: Double = 13.0) {
+    private fun arrow(tip: Offset, angle: Double, length: Double = 14.0) {
         val spread = 0.58
         val back = angle + PI
         for (delta in listOf(-spread, spread)) {
@@ -122,7 +128,7 @@ private class ManeuverDrawScope(
                     (tip.x + length * cos(back + delta)).toFloat(),
                     (tip.y + length * sin(back + delta)).toFloat(),
                 ),
-                strokeWidth = 7f,
+                strokeWidth = 8.5f,
                 cap = StrokeCap.Round,
             )
         }
