@@ -4,6 +4,14 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+## [1.5.1] — 2026-12-03
+
+### Fixed
+
+- **Map compass toggle (north-up ↔ direction of travel).** Tapping the compass now immediately eases into the chosen orientation, works even before the first GPS fix arrives (re-arming follow and rotating the viewport in place), preserves the current zoom level, and keeps the vehicle cursor aligned with the phone's heading at a standstill in both north-up and heading-up modes.
+- **Smoother on-device compass.** Uses Android's hardware-fused rotation vector sensor (falling back to accelerometer + magnetometer), initializes directly to the first reading instead of creeping from north, and compensates for landscape screen rotation.
+- **Faster AOSP GPS fix (zero Google Play Services).** Restores pure-AOSP GNSS assistance priming (`force_psds_injection`/`force_xtra_injection` + `force_time_injection` via `LocationManager.sendExtraCommand` using the device's own `/etc/gps.conf`), requests unbatched `QUALITY_HIGH_ACCURACY` updates on Android 12+, issues a cancellable one-shot fresh fix check on Android 11+, and keeps GNSS warm across brief screen rotations and quick app switches.
+
 ## [1.5.0] — 2026-12-03
 
 ### Added
