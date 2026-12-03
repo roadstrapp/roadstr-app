@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Slå GPS til</string>
+    <string name="native_my_location_gps_off_message">Aktiver GPS i dine enhedsindstillinger for at få din placering og bruge navigation.</string>
+    <string name="native_my_location_open_settings">Indstillinger</string>
+    <string name="native_my_location_permission_title">Placering</string>
+    <string name="native_my_location_permission_message">Giv Roadstr adgang til din position for at starte, hvor du er.</string>
+    <string name="native_my_location_allow">Giv adgang</string>
+    <string name="native_my_location_fixing">Finder din position, vent venligst…</string>
+    <string name="native_map_north_up">Nord opad</string>
+    <string name="native_map_heading_up">Kørselsretning</string>
+</resources>

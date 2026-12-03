@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Cuir GPS ar siúl</string>
+    <string name="native_my_location_gps_off_message">Gníomhachtaigh GPS i socruithe do ghléis chun do shuíomh a fháil agus nascleanúint a úsáid.</string>
+    <string name="native_my_location_open_settings">Socruithe</string>
+    <string name="native_my_location_permission_title">Suíomh</string>
+    <string name="native_my_location_permission_message">Tabhair cead do Roadstr do shuíomh a rochtain chun tosú ón áit a bhfuil tú.</string>
+    <string name="native_my_location_allow">Deontas</string>
+    <string name="native_my_location_fixing">Do shuíomh á aimsiú, fan go fóill…</string>
+    <string name="native_map_north_up">Ó thuaidh in airde</string>
+    <string name="native_map_heading_up">Treo taistil</string>
+</resources>

@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -350,6 +351,8 @@ fun NativeRoadstrShell(
     journeyGateway: NativeShellJourneyGateway? = null,
     voiceGateway: NativeVoiceGateway? = null,
     onGpsAction: () -> Unit = {},
+    /** Asks the GPS owner to re-read the permission and the device's location switch. */
+    onGpsRecheck: () -> Unit = {},
     onLocationIntervalChanged: (Long) -> Unit = {},
     performanceDiagnosticsEnabled: Boolean = false,
     onPerformanceDiagnostic: (String) -> Unit = {},
@@ -558,9 +561,30 @@ fun NativeRoadstrShell(
             onDispose { transitUpdateJob?.cancel() }
         }
         var transitMode by remember { mutableStateOf(NativeTransitTransportMode.Transit) }
-        var headingMode by remember { mutableStateOf(true) }
         val cameraSession = remember { NativeMapCameraSession() }
         val cameraState by cameraSession.state.collectAsState()
+        // The bearing the map is really drawn at: the compass needle reads north from it.
+        val mapBearingDegrees = remember { mutableFloatStateOf(0f) }
+        val orientationToast = remember { arrayOfNulls<Toast>(1) }
+        val toggleMapOrientation: (Boolean) -> Unit = { navigating ->
+            val headingUp = cameraSession.toggleOrientation(
+                navigating = navigating,
+                screenHeightPixels = screenHeightPixels,
+                nowMillis = SystemClock.elapsedRealtime(),
+            )
+            // Standing still, or already heading north, the map barely moves: say which mode is
+            // on. Not during a trip, where the message would sit on the arrival time.
+            orientationToast[0]?.cancel()
+            if (!navigating) {
+                orientationToast[0] = Toast.makeText(
+                    context,
+                    if (headingUp) R.string.native_map_heading_up else R.string.native_map_north_up,
+                    Toast.LENGTH_SHORT,
+                ).also(Toast::show)
+            }
+        }
+        // The planner revision a tap on “My location” is waiting for a position for.
+        var myLocationRequest by remember { mutableStateOf<Long?>(null) }
         val cursorSession = remember { NativeMapCursorSession() }
         val cursorState by cursorSession.state.collectAsState()
         val pointOverlaySession = remember { NativeMapPointOverlaySession() }
@@ -811,6 +835,15 @@ fun NativeRoadstrShell(
         val hasGpsFix = gpsSearchPoint != null
         LaunchedEffect(hasGpsFix, myLocationLabel, routePlanningState.revision) {
             routePlanningSession.syncGps(hasGpsFix, myLocationLabel)
+        }
+        LaunchedEffect(routePlanningState.status, routePlanningState.revision) {
+            val requested = myLocationRequest ?: return@LaunchedEffect
+            if (
+                routePlanningState.status != NativeRoutePlanningStatus.Planner ||
+                routePlanningState.revision != requested
+            ) {
+                myLocationRequest = null
+            }
         }
         // A map link the user confirmed inside a page becomes the destination, as a tap on the map would.
         DisposableEffect(webBrowser, journeyCoordinator, gpsSearchPoint, myLocationLabel) {
@@ -1453,7 +1486,7 @@ fun NativeRoadstrShell(
         // At a standstill outside navigation the heading-up map turns with the
         // phone's compass, as on the Flutter screen; in motion it follows the
         // GPS course and the route instead.
-        val compassWanted = !activeNavigationState.active && headingMode && cameraState.followEnabled
+        val compassWanted = !activeNavigationState.active && cameraState.headingUp && cameraState.followEnabled
         val compassLifecycle = LocalLifecycleOwner.current
         DisposableEffect(compassWanted, compassLifecycle, performanceProfile) {
             if (!compassWanted) {
@@ -2119,6 +2152,7 @@ fun NativeRoadstrShell(
                     },
                     pointOverlay = pointOverlayState,
                     onCameraGesture = cameraSession::onUserGesture,
+                    onBearingChanged = { mapBearingDegrees.floatValue = it },
                     onMapInteraction = { interaction ->
                         when (interaction) {
                             is NativeMapInteraction.MapTap -> {
@@ -2261,18 +2295,9 @@ fun NativeRoadstrShell(
                     wikipediaState.status == app.roadstr.feature.wikipedia.NativeWikipediaStatus.Hidden
                 ) {
                     NativeMapNavigationControls(
-                        headingActive = headingMode,
-                        bearingDegrees = (cameraState.command?.bearingDegrees ?: 0.0).toFloat(),
-                        onToggleHeading = {
-                            headingMode = !headingMode
-                            cameraSession.configure(
-                                headingUp = headingMode,
-                                navigating = true,
-                                zoom = NativeMapCameraSession.DEFAULT_ZOOM,
-                                pitchDegrees = NativeMapCameraSession.NAVIGATION_PITCH,
-                                screenHeightPixels = screenHeightPixels,
-                            )
-                        },
+                        headingActive = cameraState.headingUp,
+                        bearingDegrees = { mapBearingDegrees.floatValue },
+                        onToggleHeading = { toggleMapOrientation(true) },
                         onRecenter = { cameraSession.recenter(SystemClock.elapsedRealtime()) },
                         onReport = {
                             gpsSnapshot.fix?.point?.let { point -> nostrHost?.openReport(point) }
@@ -2308,19 +2333,10 @@ fun NativeRoadstrShell(
                     roadEventState.surface == app.roadstr.feature.report.NativeRoadEventSurface.Hidden
                 ) {
                     NativeMapFreeDriveControls(
-                        headingActive = headingMode,
-                        bearingDegrees = (cameraState.command?.bearingDegrees ?: 0.0).toFloat(),
+                        headingActive = cameraState.headingUp,
+                        bearingDegrees = { mapBearingDegrees.floatValue },
                         showRecenter = !cameraState.followEnabled,
-                        onToggleHeading = {
-                            headingMode = !headingMode
-                            cameraSession.configure(
-                                headingUp = headingMode,
-                                navigating = false,
-                                zoom = NativeMapCameraSession.DEFAULT_ZOOM,
-                                pitchDegrees = NativeMapCameraSession.FREE_DRIVE_PITCH,
-                                screenHeightPixels = screenHeightPixels,
-                            )
-                        },
+                        onToggleHeading = { toggleMapOrientation(false) },
                         onRecenter = { cameraSession.recenter(SystemClock.elapsedRealtime()) },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -2882,12 +2898,7 @@ fun NativeRoadstrShell(
                     onOriginChanged = { value ->
                         routePlanningSession.updateOrigin(routePlanningState.revision, value)
                     },
-                    onUseMyLocation = {
-                        routePlanningSession.useMyLocation(
-                            routePlanningState.revision,
-                            myLocationLabel,
-                        )
-                    },
+                    onUseMyLocation = { myLocationRequest = routePlanningState.revision },
                     onStopChanged = { index, value ->
                         routePlanningSession.updateStop(routePlanningState.revision, index, value)
                     },
@@ -3706,6 +3717,24 @@ fun NativeRoadstrShell(
                         },
                     )
                 }
+                NativeMyLocationFlow(
+                    requestKey = myLocationRequest,
+                    gpsSnapshot = gpsSnapshot,
+                    onRecheck = onGpsRecheck,
+                    onResolve = onGpsAction,
+                    onFixed = { revision, point ->
+                        myLocationRequest = null
+                        routePlanningSession.syncGps(true, myLocationLabel)
+                        routePlanningSession.useMyLocation(revision, myLocationLabel)
+                        // Show where that is, above the sheet that asked for it.
+                        cameraSession.focus(
+                            point = point,
+                            nowMillis = SystemClock.elapsedRealtime(),
+                            bottomPaddingPixels = routeFitBottomInsetPixels.toDouble(),
+                        )
+                    },
+                    onCancel = { myLocationRequest = null },
+                )
                 if (exitNavigationDialogVisible) {
                     AlertDialog(
                         onDismissRequest = { exitNavigationDialogVisible = false },

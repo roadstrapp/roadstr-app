@@ -1,5 +1,6 @@
 package app.roadstr.feature.map
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,11 +20,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.roadstr.R
@@ -93,7 +100,8 @@ fun NativeMapAltitudeBadge(
 @Composable
 fun NativeMapNavigationControls(
     headingActive: Boolean,
-    bearingDegrees: Float = 0f,
+    /** Read while drawing, so a turning map redraws the needle and nothing else. */
+    bearingDegrees: () -> Float,
     onToggleHeading: () -> Unit,
     onRecenter: () -> Unit,
     onReport: () -> Unit,
@@ -106,19 +114,13 @@ fun NativeMapNavigationControls(
     val accentTint = NavigationHudMetrics.highContrastAccent(MaterialTheme.colorScheme.primary, darkSurface)
     val reportTint = if (darkSurface) Color(0xFFFB_BF24) else Color(0xFFD9_7706)
     val buttons: @Composable () -> Unit = {
-        MapControlButton(
-            description = stringResource(R.string.native_map_compass),
+        CompassButton(
+            headingUp = headingActive,
+            bearingDegrees = bearingDegrees,
+            accent = accentTint,
             level = RoadstrGlassLevel.Strong,
             onClick = onToggleHeading,
-        ) {
-            Icon(
-                Icons.Outlined.CompassCalibration,
-                contentDescription = null,
-                tint = if (headingActive) accentTint
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                modifier = Modifier.graphicsLayer(rotationZ = -bearingDegrees),
-            )
-        }
+        )
         MapControlButton(
             description = stringResource(R.string.native_map_my_location),
             level = RoadstrGlassLevel.Strong,
@@ -161,7 +163,7 @@ fun NativeMapNavigationControls(
 @Composable
 fun NativeMapFreeDriveControls(
     headingActive: Boolean,
-    bearingDegrees: Float,
+    bearingDegrees: () -> Float,
     showRecenter: Boolean,
     onToggleHeading: () -> Unit,
     onRecenter: () -> Unit,
@@ -172,15 +174,13 @@ fun NativeMapFreeDriveControls(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalAlignment = Alignment.End,
     ) {
-        MapControlButton(description = stringResource(R.string.native_map_compass), onClick = onToggleHeading) {
-            Icon(
-                Icons.Outlined.CompassCalibration,
-                contentDescription = null,
-                tint = if (headingActive) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.graphicsLayer(rotationZ = -bearingDegrees),
-            )
-        }
+        CompassButton(
+            headingUp = headingActive,
+            bearingDegrees = bearingDegrees,
+            accent = MaterialTheme.colorScheme.primary,
+            level = RoadstrGlassLevel.Medium,
+            onClick = onToggleHeading,
+        )
         if (showRecenter) {
             MapControlButton(description = stringResource(R.string.native_map_my_location), onClick = onRecenter) {
                 Icon(Icons.Outlined.MyLocation, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -189,11 +189,77 @@ fun NativeMapFreeDriveControls(
     }
 }
 
+/**
+ * The compass of both map control stacks: a tap swaps a north-up map and one
+ * turned to the direction of travel. The needle and its N turn with the map, so
+ * they always point to geographic north; the ring is lit while the map follows
+ * the direction of travel.
+ */
+@Composable
+private fun CompassButton(
+    headingUp: Boolean,
+    bearingDegrees: () -> Float,
+    accent: Color,
+    level: RoadstrGlassLevel,
+    onClick: () -> Unit,
+) {
+    MapControlButton(
+        description = stringResource(R.string.native_map_compass),
+        state = stringResource(
+            if (headingUp) R.string.native_map_heading_up else R.string.native_map_north_up,
+        ),
+        level = level,
+        onClick = onClick,
+    ) {
+        CompassGlyph(headingUp = headingUp, bearingDegrees = bearingDegrees, accent = accent)
+    }
+}
+
+@Composable
+private fun CompassGlyph(
+    headingUp: Boolean,
+    bearingDegrees: () -> Float,
+    accent: Color,
+) {
+    val letter = MaterialTheme.colorScheme.onSurface
+    val south = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val hub = MaterialTheme.colorScheme.surface
+    Canvas(Modifier.size(48.dp)) {
+        if (headingUp) {
+            drawCircle(
+                color = accent,
+                radius = size.minDimension / 2f - 2.dp.toPx(),
+                style = Stroke(width = 2.5.dp.toPx()),
+            )
+        }
+        rotate(degrees = -bearingDegrees()) {
+            fun at(x: Float, y: Float) = Offset(center.x + x.dp.toPx(), center.y + y.dp.toPx())
+            fun shape(points: List<Offset>) = Path().apply {
+                moveTo(points.first().x, points.first().y)
+                points.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            // The letter is drawn as three strokes: it must not grow with the
+            // system font size inside a button of fixed size.
+            drawPath(
+                shape(listOf(at(-2.8f, -11f), at(-2.8f, -16.5f), at(2.8f, -11f), at(2.8f, -16.5f))),
+                color = letter,
+                style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            drawPath(shape(listOf(at(0f, -9f), at(5.5f, 1f), at(-5.5f, 1f))).apply { close() }, CompassNorthRed)
+            drawPath(shape(listOf(at(0f, 13f), at(5.5f, 1f), at(-5.5f, 1f))).apply { close() }, south)
+            drawCircle(color = hub, radius = 1.8.dp.toPx(), center = at(0f, 1f))
+        }
+    }
+}
+
+private val CompassNorthRed = Color(0xFFE5_3935)
+
 @Composable
 private fun MapControlButton(
     description: String,
     level: RoadstrGlassLevel = RoadstrGlassLevel.Medium,
     borderColor: Color? = null,
+    state: String? = null,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -202,6 +268,9 @@ private fun MapControlButton(
         level = level,
         borderColor = borderColor,
         onClick = onClick,
-        modifier = Modifier.semantics { contentDescription = description },
+        modifier = Modifier.semantics {
+            contentDescription = description
+            if (state != null) stateDescription = state
+        },
     ) { content() }
 }

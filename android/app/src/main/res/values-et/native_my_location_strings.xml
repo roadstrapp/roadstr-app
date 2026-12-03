@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Lülita GPS sisse</string>
+    <string name="native_my_location_gps_off_message">Aktiveerige GPS seadme seadetes, et saada oma asukoht ja kasutada navigeerimist.</string>
+    <string name="native_my_location_open_settings">Seaded</string>
+    <string name="native_my_location_permission_title">Asukoht</string>
+    <string name="native_my_location_permission_message">Luba Roadstril asukohta kasutada, et alustada sealt, kus oled.</string>
+    <string name="native_my_location_allow">Anna luba</string>
+    <string name="native_my_location_fixing">Asukohta määratakse, palun oota…</string>
+    <string name="native_map_north_up">Põhi üleval</string>
+    <string name="native_map_heading_up">Sõidusuund</string>
+</resources>

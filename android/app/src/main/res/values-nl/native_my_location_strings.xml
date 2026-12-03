@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Zet GPS aan</string>
+    <string name="native_my_location_gps_off_message">Schakel GPS in via uw apparaatinstellingen om uw locatie te bepalen en navigatie te gebruiken.</string>
+    <string name="native_my_location_open_settings">Instellingen</string>
+    <string name="native_my_location_permission_title">Locatie</string>
+    <string name="native_my_location_permission_message">Geef Roadstr toegang tot je locatie om te vertrekken vanaf waar je bent.</string>
+    <string name="native_my_location_allow">Toestaan</string>
+    <string name="native_my_location_fixing">Positie wordt bepaald, even geduld…</string>
+    <string name="native_map_north_up">Noorden boven</string>
+    <string name="native_map_heading_up">Rijrichting</string>
+</resources>

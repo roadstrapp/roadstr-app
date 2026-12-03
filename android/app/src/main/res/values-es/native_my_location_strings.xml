@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Activa el GPS</string>
+    <string name="native_my_location_gps_off_message">Activa el GPS en los ajustes de tu dispositivo para obtener tu ubicación y usar la navegación.</string>
+    <string name="native_my_location_open_settings">Ajustes</string>
+    <string name="native_my_location_permission_title">Ubicación</string>
+    <string name="native_my_location_permission_message">Permite que Roadstr acceda a tu ubicación para salir desde donde estás.</string>
+    <string name="native_my_location_allow">Conceder</string>
+    <string name="native_my_location_fixing">Fijando tu posición, espera…</string>
+    <string name="native_map_north_up">Norte arriba</string>
+    <string name="native_map_heading_up">Dirección de marcha</string>
+</resources>

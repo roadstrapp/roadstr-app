@@ -39,6 +39,8 @@ data class NativeShellGpsFix(
     val headingDegrees: Double?,
     val altitudeMeters: Double,
     val receivedAtElapsedRealtimeMillis: Long,
+    /** The position Android remembered from earlier, published until the receiver reports a live one. */
+    val cached: Boolean = false,
 ) {
     init {
         require(sequence >= 0) { "GPS fix sequence must be non-negative" }

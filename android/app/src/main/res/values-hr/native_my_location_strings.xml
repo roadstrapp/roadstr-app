@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Uključite GPS</string>
+    <string name="native_my_location_gps_off_message">Aktivirajte GPS u postavkama uređaja kako biste dobili svoju lokaciju i koristili navigaciju.</string>
+    <string name="native_my_location_open_settings">Postavke</string>
+    <string name="native_my_location_permission_title">Lokacija</string>
+    <string name="native_my_location_permission_message">Dopustite Roadstru pristup lokaciji kako biste krenuli odande gdje jeste.</string>
+    <string name="native_my_location_allow">Dopusti</string>
+    <string name="native_my_location_fixing">Određivanje položaja, pričekajte…</string>
+    <string name="native_map_north_up">Sjever gore</string>
+    <string name="native_map_heading_up">Smjer kretanja</string>
+</resources>

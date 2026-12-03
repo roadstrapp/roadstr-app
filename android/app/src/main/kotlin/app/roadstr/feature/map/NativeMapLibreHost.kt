@@ -61,6 +61,8 @@ fun NativeMapLibreHost(
     onCameraGesture: () -> Unit,
     onMapInteraction: (NativeMapInteraction) -> Unit,
     modifier: Modifier = Modifier,
+    /** The bearing the map is really drawn at, including a two-finger rotation. */
+    onBearingChanged: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -75,6 +77,7 @@ fun NativeMapLibreHost(
     val mapDescription = stringResource(R.string.native_map_description)
     val currentCameraGesture = rememberUpdatedState(onCameraGesture)
     val currentMapInteraction = rememberUpdatedState(onMapInteraction)
+    val currentBearingChanged = rememberUpdatedState(onBearingChanged)
     require(maximumFps in 15..120) { "Map frame cap must be between 15 and 120 FPS" }
     val host = remember(context, lifecycleOwner, engineProfile) {
         NativeMapLibreViewHost.create(
@@ -90,6 +93,7 @@ fun NativeMapLibreHost(
             initialPointOverlay = pointOverlay,
             onCameraGesture = { currentCameraGesture.value() },
             onMapInteraction = { currentMapInteraction.value(it) },
+            onBearingChanged = { currentBearingChanged.value(it) },
         )
     }
 
@@ -175,6 +179,7 @@ private class NativeMapLibreViewHost private constructor(
     private val engineProfile: NativeMapEngineProfile,
     private val onCameraGesture: () -> Unit,
     private val onMapInteraction: (NativeMapInteraction) -> Unit,
+    private val onBearingChanged: (Float) -> Unit,
     initialCameraCommand: NativeMapCameraCommand?,
     initialCursorSnapshot: NativeMapCursorSnapshot,
     initialPointOverlay: NativeMapPointOverlaySnapshot,
@@ -189,6 +194,7 @@ private class NativeMapLibreViewHost private constructor(
     private var destinationPoint = initialDestinationPoint
     private var destinationColorArgb = initialDestinationColorArgb
     private val styleGeneration = NativeMapStyleGenerationGate()
+    private val bearingGate = NativeMapBearingGate()
     private val cameraMoveStartedListener = MapLibreMap.OnCameraMoveStartedListener { reason ->
         if (active && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
             onCameraGesture()
@@ -199,7 +205,11 @@ private class NativeMapLibreViewHost private constructor(
             pointOverlay.refreshProjection()
             destinationOverlay.refreshProjection()
             cursorOverlay.refreshProjection()
+            reportBearing()
         }
+    }
+    private val cameraIdleListener = MapLibreMap.OnCameraIdleListener {
+        if (active) reportBearing()
     }
     private val mapClickListener = MapLibreMap.OnMapClickListener { tap ->
         if (!active) {
@@ -258,6 +268,7 @@ private class NativeMapLibreViewHost private constructor(
             readyMap.uiSettings.setCompassEnabled(false)
             readyMap.addOnCameraMoveStartedListener(cameraMoveStartedListener)
             readyMap.addOnCameraMoveListener(cameraMoveListener)
+            readyMap.addOnCameraIdleListener(cameraIdleListener)
             readyMap.addOnMapClickListener(mapClickListener)
             readyMap.addOnMapLongClickListener(mapLongClickListener)
             cameraRenderer.attach(readyMap)
@@ -265,7 +276,13 @@ private class NativeMapLibreViewHost private constructor(
             destinationOverlay.attach(readyMap)
             cursorOverlay.attach(readyMap)
             applyStyleIfNeeded()
+            reportBearing()
         }
+    }
+
+    private fun reportBearing() {
+        val bearing = map?.cameraPosition?.bearing ?: return
+        bearingGate.accept(bearing)?.let(onBearingChanged)
     }
 
     fun updateStyle(styleJson: String) {
@@ -320,6 +337,7 @@ private class NativeMapLibreViewHost private constructor(
         active = false
         map?.removeOnCameraMoveStartedListener(cameraMoveStartedListener)
         map?.removeOnCameraMoveListener(cameraMoveListener)
+        map?.removeOnCameraIdleListener(cameraIdleListener)
         map?.removeOnMapClickListener(mapClickListener)
         map?.removeOnMapLongClickListener(mapLongClickListener)
         cameraRenderer.detach()
@@ -363,6 +381,7 @@ private class NativeMapLibreViewHost private constructor(
             initialPointOverlay: NativeMapPointOverlaySnapshot,
             onCameraGesture: () -> Unit,
             onMapInteraction: (NativeMapInteraction) -> Unit,
+            onBearingChanged: (Float) -> Unit,
         ): NativeMapLibreViewHost {
             MapLibre.getInstance(context.applicationContext)
             val camera = CameraPosition.Builder()
@@ -459,6 +478,7 @@ private class NativeMapLibreViewHost private constructor(
                 engineProfile = engineProfile,
                 onCameraGesture = onCameraGesture,
                 onMapInteraction = onMapInteraction,
+                onBearingChanged = onBearingChanged,
                 initialCameraCommand = initialCameraCommand,
                 initialCursorSnapshot = initialCursorSnapshot,
                 initialPointOverlay = initialPointOverlay,

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">GPSをオンにしてください</string>
+    <string name="native_my_location_gps_off_message">現在地を取得してナビゲーションを使用するには、デバイスの設定でGPSを有効にしてください。</string>
+    <string name="native_my_location_open_settings">設定</string>
+    <string name="native_my_location_permission_title">位置情報</string>
+    <string name="native_my_location_permission_message">現在地から出発するには、Roadstrに位置情報へのアクセスを許可してください。</string>
+    <string name="native_my_location_allow">許可</string>
+    <string name="native_my_location_fixing">現在地を測位中です。お待ちください…</string>
+    <string name="native_map_north_up">北を上</string>
+    <string name="native_map_heading_up">進行方向</string>
+</resources>

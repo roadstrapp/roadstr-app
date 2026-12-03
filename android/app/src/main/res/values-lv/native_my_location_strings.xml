@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Ieslēdziet GPS</string>
+    <string name="native_my_location_gps_off_message">Ieslēdziet GPS ierīces iestatījumos, lai noteiktu savu atrašanās vietu un izmantotu navigāciju.</string>
+    <string name="native_my_location_open_settings">Iestatījumi</string>
+    <string name="native_my_location_permission_title">Atrašanās vieta</string>
+    <string name="native_my_location_permission_message">Atļaujiet Roadstr piekļūt atrašanās vietai, lai sāktu no vietas, kur atrodaties.</string>
+    <string name="native_my_location_allow">Piešķirt</string>
+    <string name="native_my_location_fixing">Nosaka atrašanās vietu, lūdzu, uzgaidiet…</string>
+    <string name="native_map_north_up">Ziemeļi augšā</string>
+    <string name="native_map_heading_up">Kustības virziens</string>
+</resources>

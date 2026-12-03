@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Activează GPS-ul</string>
+    <string name="native_my_location_gps_off_message">Activați GPS-ul din setările dispozitivului pentru a obține locația și a folosi navigarea.</string>
+    <string name="native_my_location_open_settings">Setări</string>
+    <string name="native_my_location_permission_title">Locație</string>
+    <string name="native_my_location_permission_message">Permite aplicației Roadstr accesul la locație ca să pleci de unde te afli.</string>
+    <string name="native_my_location_allow">Acordați</string>
+    <string name="native_my_location_fixing">Se stabilește poziția, așteaptă…</string>
+    <string name="native_map_north_up">Nordul sus</string>
+    <string name="native_map_heading_up">Direcția de mers</string>
+</resources>

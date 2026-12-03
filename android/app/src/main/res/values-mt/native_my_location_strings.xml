@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Ixgħel il-GPS</string>
+    <string name="native_my_location_gps_off_message">Attiva l-GPS fis-settings tal-apparat tiegħek biex tikseb il-pożizzjoni tiegħek u tuża n-navigazzjoni.</string>
+    <string name="native_my_location_open_settings">Settings</string>
+    <string name="native_my_location_permission_title">Post</string>
+    <string name="native_my_location_permission_message">Ippermetti lil Roadstr jaċċessa l-post tiegħek biex titlaq minn fejn qiegħed.</string>
+    <string name="native_my_location_allow">Agħti</string>
+    <string name="native_my_location_fixing">Qed tiġi ddeterminata l-pożizzjoni, stenna ftit…</string>
+    <string name="native_map_north_up">It-tramuntana \'l fuq</string>
+    <string name="native_map_heading_up">Id-direzzjoni tal-ivvjaġġar</string>
+</resources>

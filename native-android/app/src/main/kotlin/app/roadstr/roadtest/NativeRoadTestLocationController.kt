@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import app.roadstr.feature.home.NativeGpsRecheck
+import app.roadstr.feature.home.NativeGpsRecheckPolicy
 import app.roadstr.feature.home.NativeShellGpsFix
 import app.roadstr.feature.home.NativeShellGpsPhase
 import app.roadstr.feature.home.NativeShellGpsSnapshot
@@ -53,7 +55,7 @@ internal class NativeRoadTestLocationController(
     )
     private val service = NativeLocationService(
         source = source,
-        onFix = ::publishFix,
+        onFix = { publishFix(it) },
         scope = scope,
     )
     // True while the feed is wanted: the host is visible, or a trip holds it.
@@ -129,6 +131,26 @@ internal class NativeRoadTestLocationController(
         scope.launch { start(requestedGeneration) }
     }
 
+    /**
+     * Re-reads the permission and the device's location switch. The running
+     * listener reports neither, so a GPS turned off (or back on) from the quick
+     * settings would otherwise go unnoticed. Publishes only what changed.
+     */
+    fun recheck() {
+        if (!hostStarted) return
+        scope.launch {
+            if (!hostStarted) return@launch
+            val permitted = hasLocationPermission()
+            val enabled = permitted && source.isLocationEnabled()
+            when (NativeGpsRecheckPolicy.decide(mutableState.value.phase, permitted, enabled)) {
+                NativeGpsRecheck.Keep -> Unit
+                NativeGpsRecheck.Restart -> retry()
+                NativeGpsRecheck.ReportProviderDisabled -> mutableState.value =
+                    NativeShellGpsSnapshot(NativeShellGpsPhase.ProviderDisabled)
+            }
+        }
+    }
+
     /** Safe to call repeatedly; the active AOSP listener is reconfigured only when the value changes. */
     fun setUpdateIntervalMillis(intervalMillis: Long) {
         require(intervalMillis in 250L..60_000L) { "Invalid location interval" }
@@ -169,7 +191,7 @@ internal class NativeRoadTestLocationController(
         if (seed == null) {
             mutableState.value = NativeShellGpsSnapshot(NativeShellGpsPhase.WaitingForFix)
         } else {
-            publishFix(seed)
+            publishFix(seed, cached = true)
         }
         val started = service.start()
         if (!hostStarted || requestedGeneration != generation) {
@@ -187,7 +209,7 @@ internal class NativeRoadTestLocationController(
         }
     }
 
-    private fun publishFix(fix: NativeLocationFix) {
+    private fun publishFix(fix: NativeLocationFix, cached: Boolean = false) {
         if (!hostStarted) return
         val accuracy = fix.accuracyMeters.takeIf { it.isFinite() && it >= 0.0 }
             ?: UNKNOWN_ACCURACY_METERS
@@ -201,6 +223,7 @@ internal class NativeRoadTestLocationController(
                 headingDegrees = fix.headingDegrees,
                 altitudeMeters = fix.altitudeMeters,
                 receivedAtElapsedRealtimeMillis = elapsedRealtimeMillis(),
+                cached = cached,
             ),
         )
     }

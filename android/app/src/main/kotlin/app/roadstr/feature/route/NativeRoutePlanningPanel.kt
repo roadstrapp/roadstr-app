@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,9 +34,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -178,8 +183,15 @@ private fun PlannerPanel(
                     .padding(14.dp),
             ) {
             val myLocation = stringResource(R.string.native_route_my_location)
-            if (snapshot.hasGps && snapshot.originQuery.trim() == myLocation.trim()) {
+            // “My location” is a choice, never text: once picked it is a fixed
+            // chip, and until then a button of its own, with or without a fix.
+            val useMyLocation = {
+                focusManager.clearFocus()
+                onUseMyLocation()
+            }
+            if (snapshot.originQuery.trim() == myLocation.trim()) {
                 Surface(
+                    onClick = useMyLocation,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -189,9 +201,10 @@ private fun PlannerPanel(
                         modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Icon(Icons.Outlined.MyLocation, contentDescription = null, modifier = Modifier.size(20.dp))
                         Text(
                             text = myLocation,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).padding(start = 10.dp),
                             fontWeight = FontWeight.SemiBold,
                         )
                         TextButton(
@@ -207,15 +220,19 @@ private fun PlannerPanel(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text(stringResource(R.string.native_route_from_hint)) },
-                    trailingIcon = if (snapshot.hasGps) {
-                        {
-                            TextButton(
-                                onClick = onUseMyLocation,
-                                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                            ) { Text("⌖") }
-                        }
-                    } else null,
                 )
+                OutlinedButton(
+                    onClick = useMyLocation,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Icon(Icons.Outlined.MyLocation, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(myLocation, modifier = Modifier.padding(start = 10.dp))
+                }
             }
             snapshot.stops.forEachIndexed { index, stop ->
                 val last = index == snapshot.stops.lastIndex

@@ -134,6 +134,31 @@ class NativeMapCameraSession {
         true
     }
 
+    /**
+     * The compass button: swaps heading-up and north-up, with the zoom and pitch
+     * each mode already had, and returns the new [headingUp][NativeMapCameraSessionState.headingUp].
+     *
+     * An orientation only shows on a camera that follows the vehicle, so after a
+     * pan the follow is brought back too; without that the tap changed nothing on
+     * screen. The session is the only owner of the choice: starting or ending a
+     * trip configures heading-up here, and the button reads it from [state].
+     */
+    fun toggleOrientation(
+        navigating: Boolean,
+        screenHeightPixels: Double,
+        nowMillis: Long,
+    ): Boolean = synchronized(lock) {
+        configure(
+            headingUp = !headingUp,
+            navigating = navigating,
+            zoom = DEFAULT_ZOOM,
+            pitchDegrees = if (navigating) NAVIGATION_PITCH else FREE_DRIVE_PITCH,
+            screenHeightPixels = screenHeightPixels,
+        )
+        if (!followEnabled) recenter(nowMillis)
+        headingUp
+    }
+
     fun submitFix(
         sequence: Long,
         point: NativeMapPoint,
@@ -293,13 +318,25 @@ class NativeMapCameraSession {
         true
     }
 
-    /** Explicit destination focus used by the route planner's “Naviga qui”. */
-    fun focus(point: NativeMapPoint, nowMillis: Long, zoom: Double = DESTINATION_ZOOM): Boolean =
+    /**
+     * Explicit focus on one point: the route planner's “Naviga qui” and its “My
+     * location”. [bottomPaddingPixels] keeps the point above a sheet that covers
+     * the lower part of the map.
+     */
+    fun focus(
+        point: NativeMapPoint,
+        nowMillis: Long,
+        zoom: Double = DESTINATION_ZOOM,
+        bottomPaddingPixels: Double = 0.0,
+    ): Boolean =
         synchronized(lock) {
             require(nowMillis >= 0) { "Camera frame time must be non-negative" }
             requireValidPoint(point)
             require(zoom.isFinite() && zoom in MIN_ZOOM..MAX_ZOOM) {
                 "Camera zoom is outside the supported range"
+            }
+            require(bottomPaddingPixels.isFinite() && bottomPaddingPixels >= 0.0) {
+                "Camera bottom padding must be finite and non-negative"
             }
             followEnabled = false
             frameActive = false
@@ -316,6 +353,7 @@ class NativeMapCameraSession {
                 pitchDegrees = FREE_DRIVE_PITCH,
                 motion = NativeMapCameraMotion.Ease,
                 durationMillis = DESTINATION_FOCUS_DURATION_MILLIS,
+                paddingBottomPixels = bottomPaddingPixels,
             )
             publish()
             true

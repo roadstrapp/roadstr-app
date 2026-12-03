@@ -474,6 +474,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
             journeyGateway = journeyGateway,
             voiceGateway = voiceGateway,
             onGpsAction = ::handleGpsAction,
+            onGpsRecheck = locationController::recheck,
             onLocationIntervalChanged = locationController::setUpdateIntervalMillis,
             performanceDiagnosticsEnabled = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
             onPerformanceDiagnostic = { debugDiagnostic("RoadstrPerformance", it) },

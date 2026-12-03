@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Kapcsolja be a GPS-t</string>
+    <string name="native_my_location_gps_off_message">Engedélyezze a GPS-t az eszközbeállításokban, hogy megkapja tartózkodási helyét és használja a navigációt.</string>
+    <string name="native_my_location_open_settings">Beállítások</string>
+    <string name="native_my_location_permission_title">Helyszín</string>
+    <string name="native_my_location_permission_message">Engedélyezze a Roadstr számára a helyhozzáférést, hogy a jelenlegi helyéről indulhasson.</string>
+    <string name="native_my_location_allow">Engedélyezés</string>
+    <string name="native_my_location_fixing">Helymeghatározás folyamatban, kérjük, várjon…</string>
+    <string name="native_map_north_up">Észak felül</string>
+    <string name="native_map_heading_up">Menetirány</string>
+</resources>

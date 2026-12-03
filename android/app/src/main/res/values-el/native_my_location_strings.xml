@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Ενεργοποιήστε το GPS</string>
+    <string name="native_my_location_gps_off_message">Ενεργοποιήστε το GPS στις ρυθμίσεις της συσκευής σας για να λάβετε την τοποθεσία σας και να χρησιμοποιήσετε την πλοήγηση.</string>
+    <string name="native_my_location_open_settings">Ρυθμίσεις</string>
+    <string name="native_my_location_permission_title">Τοποθεσία</string>
+    <string name="native_my_location_permission_message">Επιτρέψτε στο Roadstr την πρόσβαση στην τοποθεσία σας για να ξεκινήσετε από εκεί που βρίσκεστε.</string>
+    <string name="native_my_location_allow">Χορήγηση</string>
+    <string name="native_my_location_fixing">Εντοπισμός θέσης, περιμένετε…</string>
+    <string name="native_map_north_up">Βορράς πάνω</string>
+    <string name="native_map_heading_up">Κατεύθυνση πορείας</string>
+</resources>

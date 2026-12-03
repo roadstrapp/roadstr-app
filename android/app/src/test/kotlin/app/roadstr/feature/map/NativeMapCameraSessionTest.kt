@@ -307,4 +307,86 @@ class NativeMapCameraSessionTest {
         assertFalse(session.setNavigationTopPadding(Double.NaN))
         assertFalse(session.setNavigationTopPadding(-5.0))
     }
+
+    @Test
+    fun `the compass swaps heading-up and north-up without touching zoom or pitch`() {
+        val session = NativeMapCameraSession()
+        session.configure(true, true, 17.0, 55.0, 2_000.0)
+        session.submitFix(1, point, 90.0, 0.0, 1_000)
+        session.advanceFrame(1_000)
+
+        assertFalse(session.toggleOrientation(navigating = true, screenHeightPixels = 2_000.0, nowMillis = 1_010))
+        // Eased like every other turn of the map, so run the frames until it gets there.
+        for (frame in 1..60) session.advanceFrame(1_010L + frame * 100L)
+        val northUp = requireNotNull(session.state.value.command)
+        assertFalse(session.state.value.headingUp)
+        assertTrue(session.state.value.followEnabled)
+        assertEquals(0.0, northUp.bearingDegrees, 0.5)
+        assertEquals(17.0, northUp.zoom, 0.0)
+        assertEquals(55.0, northUp.pitchDegrees, 0.0)
+        assertEquals(0.0, northUp.paddingTopPixels, 0.0)
+
+        assertTrue(session.toggleOrientation(navigating = true, screenHeightPixels = 2_000.0, nowMillis = 8_000))
+        for (frame in 1..60) session.advanceFrame(8_000L + frame * 100L)
+        val headingUp = requireNotNull(session.state.value.command)
+        assertEquals(90.0, headingUp.bearingDegrees, 0.5)
+        assertEquals(900.0, headingUp.paddingTopPixels, 0.0)
+    }
+
+    @Test
+    fun `the compass brings the follow back after a pan, so the tap is never silent`() {
+        val session = NativeMapCameraSession()
+        session.submitFix(1, point, 90.0, 0.0, 1_000)
+        session.advanceFrame(1_000)
+        session.onUserGesture()
+        val before = requireNotNull(session.state.value.command)
+
+        session.toggleOrientation(navigating = false, screenHeightPixels = 800.0, nowMillis = 2_000)
+
+        val state = session.state.value
+        assertTrue(state.followEnabled)
+        val command = requireNotNull(state.command)
+        assertTrue(command.sequence > before.sequence)
+        assertEquals(0.0, command.bearingDegrees, 0.0)
+        assertEquals(40.0, command.pitchDegrees, 0.0)
+        assertEquals(point, command.center)
+    }
+
+    @Test
+    fun `a trip started after north-up is heading-up and one tap leaves it again`() {
+        val session = NativeMapCameraSession()
+        session.submitFix(1, point, 90.0, 0.0, 1_000)
+        session.toggleOrientation(navigating = false, screenHeightPixels = 800.0, nowMillis = 1_000)
+        assertFalse(session.state.value.headingUp)
+
+        // What starting, ending and arriving at the end of a trip configure.
+        session.configure(true, true, 17.0, 55.0, 800.0)
+        assertTrue(session.state.value.headingUp)
+
+        assertFalse(session.toggleOrientation(navigating = true, screenHeightPixels = 800.0, nowMillis = 2_000))
+    }
+
+    @Test
+    fun `without a fix the compass only remembers the choice`() {
+        val session = NativeMapCameraSession()
+        session.onUserGesture()
+
+        assertFalse(session.toggleOrientation(navigating = false, screenHeightPixels = 800.0, nowMillis = 1_000))
+
+        assertFalse(session.state.value.headingUp)
+        assertFalse(session.state.value.followEnabled)
+        assertEquals(null, session.state.value.command)
+    }
+
+    @Test
+    fun `a focus can keep its point above a bottom sheet`() {
+        val session = NativeMapCameraSession()
+
+        session.focus(point, 1_000, bottomPaddingPixels = 700.0)
+
+        assertEquals(700.0, requireNotNull(session.state.value.command).paddingBottomPixels, 0.0)
+        assertThrows(IllegalArgumentException::class.java) {
+            session.focus(point, 1_000, bottomPaddingPixels = -1.0)
+        }
+    }
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">请开启 GPS</string>
+    <string name="native_my_location_gps_off_message">在设备设置中激活GPS以获取您的位置并使用导航。</string>
+    <string name="native_my_location_open_settings">设置</string>
+    <string name="native_my_location_permission_title">位置</string>
+    <string name="native_my_location_permission_message">请允许 Roadstr 访问您的位置，以便从当前位置出发。</string>
+    <string name="native_my_location_allow">授予</string>
+    <string name="native_my_location_fixing">正在定位，请稍候…</string>
+    <string name="native_map_north_up">北向上</string>
+    <string name="native_map_heading_up">行进方向</string>
+</resources>

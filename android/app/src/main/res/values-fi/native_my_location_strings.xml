@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Ota GPS käyttöön</string>
+    <string name="native_my_location_gps_off_message">Ota GPS käyttöön laitteen asetuksissa sijaintisi selvittämiseksi ja navigoinnin käyttämiseksi.</string>
+    <string name="native_my_location_open_settings">Asetukset</string>
+    <string name="native_my_location_permission_title">Sijainti</string>
+    <string name="native_my_location_permission_message">Salli Roadstrin käyttää sijaintiasi, jotta voit lähteä nykyisestä paikasta.</string>
+    <string name="native_my_location_allow">Myönnä</string>
+    <string name="native_my_location_fixing">Sijaintia määritetään, odota…</string>
+    <string name="native_map_north_up">Pohjoinen ylhäällä</string>
+    <string name="native_map_heading_up">Kulkusuunta</string>
+</resources>

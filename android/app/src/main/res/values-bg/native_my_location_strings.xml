@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Включете GPS</string>
+    <string name="native_my_location_gps_off_message">Активирайте GPS в настройките на устройството, за да получите местоположението си и да използвате навигацията.</string>
+    <string name="native_my_location_open_settings">Настройки</string>
+    <string name="native_my_location_permission_title">Местоположение</string>
+    <string name="native_my_location_permission_message">Разрешете на Roadstr достъп до местоположението, за да тръгнете оттам, където сте.</string>
+    <string name="native_my_location_allow">Разреши</string>
+    <string name="native_my_location_fixing">Определяне на позицията, моля изчакайте…</string>
+    <string name="native_map_north_up">Север нагоре</string>
+    <string name="native_map_heading_up">Посока на движение</string>
+</resources>

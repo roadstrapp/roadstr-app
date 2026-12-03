@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_my_location_gps_off_title">Zapněte GPS</string>
+    <string name="native_my_location_gps_off_message">Zapněte GPS v nastavení zařízení, abyste zjistili polohu a používali navigaci.</string>
+    <string name="native_my_location_open_settings">Nastavení</string>
+    <string name="native_my_location_permission_title">Poloha</string>
+    <string name="native_my_location_permission_message">Povolte Roadstru přístup k poloze, abyste mohli vyrazit z místa, kde jste.</string>
+    <string name="native_my_location_allow">Povolit</string>
+    <string name="native_my_location_fixing">Zjišťuje se poloha, čekejte prosím…</string>
+    <string name="native_map_north_up">Sever nahoře</string>
+    <string name="native_map_heading_up">Směr jízdy</string>
+</resources>
