@@ -4,6 +4,58 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-03
+
+### Added
+
+- **A compass on the map, on the home screen and during a trip.** A tap swaps a north-up map and one turned to the direction of
+  travel. The needle and its N always point to geographic north, and the ring is lit while the map follows the direction of
+  travel. A new trip still starts heading-up.
+- **"My location" in the route planner is a button, not text.** Without a live position it says what is in the way: GPS off (with a
+  shortcut to the settings), location permission missing, or a fix still being acquired. That last message stays until the
+  position arrives or it is cancelled, and the position Android remembered from earlier does not count as a fix.
+
+### Changed
+
+- **The driving HUD is easier to read**: the distance to the next manoeuvre is split into a large number and its unit, the
+  manoeuvre tile and its roundabout exit number were refined, and text and icons keep their contrast on both accent colours.
+
+### Privacy
+
+- **Choosing GraphHopper Cloud now really leaves a self-hosted server.** The stored server address was kept, so every request,
+  with the position and without the cloud key, still went to it.
+- **Addresses supplied by strangers stay off the local network.** Lightning address, profile picture and offline package requests
+  refuse non-public IP literals, resolve names to public addresses only and check the address actually reached. The in-app
+  browser reads number-shaped hosts such as `127.1` as local, and web results follow the same link policy when there is no in-app
+  browser.
+- **Screen protection works with an in-app language.** With a language chosen in Roadstr, the screen-capture block on the signer
+  and wallet prompts, keep-screen-on, the brightness floor and the status bar colours had silently stopped working. The block now
+  also covers the routing API key and the other secret prompts.
+
+### Fixed
+
+- A tap on the compass after panning the map changed nothing on screen, and after leaving a trip switched to north-up the first
+  tap did nothing.
+- **Navigation.** On a there-and-back trip over sparse motorway geometry, progress could jump to the return carriageway and stay
+  there. Stopping at the end of a route counts as arriving; "arrive" and "depart" are no longer announced as manoeuvres; one bad
+  fix or a motorway loop no longer triggers a wrong-way reroute; a recalculation never starts from an old "My location" point.
+- **GPS and the trip service survive failures.** One failed restart could leave GPS off for good while the notification still said
+  it was active, and the longest energy-saving interval restarted it in a loop. A trip started with the GPS off keeps retrying,
+  and the turn notification goes away when guidance stops.
+- **Routing and voice.** Instructions after a via stop are no longer lost; fixes to GraphHopper and Valhalla turn types, to
+  offline routing sessions and errors, to spoken phrases (double prepositions, repeated exit numbers) and to queued announcements.
+- **Public transit**: connection risk is assessed on the right leg and kept as you pass stops, late alighting warnings still fire,
+  and long itineraries are saved.
+- **Map, search and places.** Restricted-traffic zones made of several or reversed ways are drawn correctly; search results stay
+  on screen when a provider fails; overnight and overridden opening hours are read correctly; recentring and the map cursor
+  behave during navigation; fixes to saved places, saved routes, parking and the Wikipedia reader.
+- **Offline maps.** Searching the catalogue could crash, a finished download could fail for ever, and reinstalling a package could
+  delete its only copy. Downloads now fetch only what is missing.
+- **Settings and data.** Clearing the map tile URL and a bad report received from a relay could crash the app; onboarding choices
+  are saved; the import of data from the old app keeps later edits, and one bad setting no longer discards the others.
+- **Nostr, Lightning and MeshCore**: many protocol and timing edge cases, among them wallets with several relays, invoice parsing,
+  votes dated in the future, the offline report queue and the radio reconnecting.
+
 ## [1.4.0] — 2026-11-14
 
 ### Changed
