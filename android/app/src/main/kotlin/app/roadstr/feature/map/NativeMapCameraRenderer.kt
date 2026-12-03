@@ -43,6 +43,11 @@ internal class NativeMapCameraRenderer(
         val bounds = constrained.bounds
         val update = if (bounds != null) {
             boundsUpdate(liveMap, bounds)
+        } else if (constrained.preserveViewport) {
+            val position = CameraPosition.Builder(liveMap.cameraPosition)
+                .bearing(constrained.bearingDegrees)
+                .build()
+            CameraUpdateFactory.newCameraPosition(position)
         } else {
             val position = CameraPosition.Builder()
                 .target(LatLng(constrained.center.latitude, constrained.center.longitude))

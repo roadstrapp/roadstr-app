@@ -261,6 +261,23 @@ class NativeLocationServiceTest {
         assertEquals(2, source.startCalls)
     }
 
+    @Test
+    fun `start and watchdog restart prime GNSS assistance without blocking fixes`() = runBlocking {
+        val source = FakeLocationSource()
+        val clock = MutableLocationClock(0L)
+        val service = service(source, clock = clock)
+
+        assertTrue(service.start())
+        assertEquals(1, source.primeCalls)
+
+        service.primeAssistance()
+        assertEquals(2, source.primeCalls)
+
+        clock.now = NativeLocationService.STALE_AFTER_MILLIS
+        assertTrue(service.checkWatchdogNow())
+        assertEquals(3, source.primeCalls)
+    }
+
     private class ScriptedLocationSource(
         vararg results: Boolean,
         private val failure: Exception? = null,
@@ -319,6 +336,7 @@ class NativeLocationServiceTest {
     ) : NativeLocationSource {
         var startCalls = 0
         var stopCalls = 0
+        var primeCalls = 0
         val intervals = mutableListOf<Long>()
         private var listener: ((NativeRawLocation) -> Unit)? = null
 
@@ -328,6 +346,10 @@ class NativeLocationServiceTest {
             startCalls++
             listener = onLocation
             return startResult
+        }
+
+        override fun primeAssistance() {
+            primeCalls++
         }
 
         override suspend fun stop() {

@@ -17,8 +17,10 @@ import app.roadstr.service.location.NativeLocationService
 import app.roadstr.service.location.NativeLocationSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +50,7 @@ internal class NativeRoadTestLocationController(
             ) == PackageManager.PERMISSION_GRANTED
     },
     private val elapsedRealtimeMillis: () -> Long = SystemClock::elapsedRealtime,
+    private val stopGraceMillis: Long = STOP_GRACE_MILLIS,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(
@@ -66,6 +69,7 @@ internal class NativeRoadTestLocationController(
     private var generation = 0L
     private var nextFixSequence = 0L
     private var requestedIntervalMillis = 1_000L
+    private var pendingStopJob: Job? = null
 
     val state: StateFlow<NativeShellGpsSnapshot> = mutableState.asStateFlow()
 
@@ -86,16 +90,28 @@ internal class NativeRoadTestLocationController(
     }
 
     // The feed is started or stopped only when "wanted" changes: a stop and start of the screen during a
-    // trip leaves the running listener alone.
+    // trip leaves the running listener alone, and a brief stop (rotation, quick settings, switching
+    // back quickly) keeps the GNSS receiver warm for a few seconds instead of forcing a cold re-lock.
     private fun refresh() {
         val wanted = visible || held
-        if (wanted == hostStarted) return
         if (wanted) {
+            pendingStopJob?.cancel()
+            pendingStopJob = null
+            if (hostStarted) return
             hostStarted = true
             val requestedGeneration = ++generation
             scope.launch { start(requestedGeneration) }
         } else {
-            stopFeed()
+            if (!hostStarted) return
+            if (stopGraceMillis <= 0L) {
+                stopFeed()
+                return
+            }
+            if (pendingStopJob?.isActive == true) return
+            pendingStopJob = scope.launch {
+                delay(stopGraceMillis)
+                if (!visible && !held && hostStarted) stopFeed()
+            }
         }
     }
 
@@ -160,6 +176,8 @@ internal class NativeRoadTestLocationController(
     }
 
     fun close() {
+        pendingStopJob?.cancel()
+        pendingStopJob = null
         hostStarted = false
         ++generation
         scope.launch {
@@ -181,12 +199,28 @@ internal class NativeRoadTestLocationController(
             return
         }
 
-        mutableState.value = mutableState.value.copy(phase = NativeShellGpsPhase.Starting)
         if (!source.isLocationEnabled()) {
             mutableState.value = NativeShellGpsSnapshot(NativeShellGpsPhase.ProviderDisabled)
             return
         }
 
+        // Already acquiring or active: do not clobber live state with a cached seed; just
+        // nudge GNSS assistance data in case a cold start is still searching for satellites.
+        if (service.isRunning) {
+            service.primeAssistance()
+            val phase = mutableState.value.phase
+            if (phase != NativeShellGpsPhase.WaitingForFix && phase != NativeShellGpsPhase.Active) {
+                val seed = service.lastKnown()
+                if (seed == null) {
+                    mutableState.value = NativeShellGpsSnapshot(NativeShellGpsPhase.WaitingForFix)
+                } else {
+                    publishFix(seed, cached = true)
+                }
+            }
+            return
+        }
+
+        mutableState.value = mutableState.value.copy(phase = NativeShellGpsPhase.Starting)
         val seed = service.lastKnown()
         if (seed == null) {
             mutableState.value = NativeShellGpsSnapshot(NativeShellGpsPhase.WaitingForFix)
@@ -230,5 +264,6 @@ internal class NativeRoadTestLocationController(
 
     private companion object {
         const val UNKNOWN_ACCURACY_METERS = 9_999.0
+        const val STOP_GRACE_MILLIS = 5_000L
     }
 }

@@ -5,8 +5,17 @@ import android.content.Context
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * AOSP-only LocationManager source. It deliberately never asks for a fused
@@ -21,7 +30,10 @@ class AndroidLocationManagerSource(
 ) : NativeLocationSource {
     private val locationManager =
         context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private val callbackHandler = Handler(looper)
+    private val callbackExecutor = Executor { runnable -> callbackHandler.post(runnable) }
     private var listener: LocationListener? = null
+    private var initialFixSignal: CancellationSignal? = null
     private var minTimeMillis: Long = initialMinTimeMillis
 
     init {
@@ -37,12 +49,48 @@ class AndroidLocationManagerSource(
         false
     }
 
+    /**
+     * Asks the platform GNSS engine to refresh its predicted-orbit data
+     * (PSDS/XTRA) and NTP time via pure AOSP [LocationManager.sendExtraCommand].
+     *
+     * Deliberately not a Google dependency: the platform fetches from whatever
+     * `/etc/gps.conf` configures (chipset vendor or the ROM's own proxy, such
+     * as GrapheneOS's PSDS proxy), and silently no-ops when offline or ignored.
+     * Runs on a background daemon thread so IPC never delays listener startup.
+     */
+    override fun primeAssistance() {
+        val now = SystemClock.elapsedRealtime()
+        val cooldown = if (liveFixSeen.get()) {
+            PRIME_COOLDOWN_AFTER_FIX_MILLIS
+        } else {
+            PRIME_COOLDOWN_COLD_MILLIS
+        }
+        val previous = lastPrimeAttemptMillis.get()
+        if (previous != NEVER_PRIMED && now - previous < cooldown) return
+        if (!lastPrimeAttemptMillis.compareAndSet(previous, now)) return
+        assistanceExecutor.execute {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val psdsAccepted = sendExtraCommandSafe("force_psds_injection")
+                if (!psdsAccepted) {
+                    // Some Android 11+ vendor HALs still recognize only the legacy XTRA name.
+                    sendExtraCommandSafe("force_xtra_injection")
+                }
+                sendExtraCommandSafe("force_time_injection")
+            } else {
+                sendExtraCommandSafe("force_xtra_injection")
+                sendExtraCommandSafe("force_time_injection")
+            }
+        }
+    }
+
     override suspend fun start(onLocation: (NativeRawLocation) -> Unit): Boolean {
         if (listener != null) return true
         if (!isLocationEnabled()) return false
 
         val newListener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                liveFixSeen.set(true)
+                cancelInitialFixRequest()
                 onLocation(location.toNativeRawLocation())
             }
 
@@ -63,14 +111,9 @@ class AndroidLocationManagerSource(
             override fun onProviderDisabled(provider: String) = Unit
         }
         return try {
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                minTimeMillis,
-                minDistanceMeters,
-                newListener,
-                looper,
-            )
+            registerLocationUpdates(newListener, minTimeMillis)
             listener = newListener
+            requestInitialFreshFix(onLocation)
             true
         } catch (_: SecurityException) {
             false
@@ -80,6 +123,7 @@ class AndroidLocationManagerSource(
     }
 
     override suspend fun stop() {
+        cancelInitialFixRequest()
         val activeListener = listener ?: return
         listener = null
         try {
@@ -100,13 +144,7 @@ class AndroidLocationManagerSource(
         val previous = minTimeMillis
         return try {
             locationManager.removeUpdates(activeListener)
-            locationManager.requestLocationUpdates(
-                LocationManager.GPS_PROVIDER,
-                intervalMillis,
-                minDistanceMeters,
-                activeListener,
-                looper,
-            )
+            registerLocationUpdates(activeListener, intervalMillis)
             minTimeMillis = intervalMillis
             true
         } catch (_: SecurityException) {
@@ -121,8 +159,23 @@ class AndroidLocationManagerSource(
     }
 
     @SuppressLint("MissingPermission")
-    private fun restoreListener(activeListener: LocationListener, intervalMillis: Long): Boolean =
-        runCatching {
+    private fun registerLocationUpdates(activeListener: LocationListener, intervalMillis: Long) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Explicit high-accuracy, zero-batching request so the GNSS HAL
+            // delivers the very first fix immediately without coalescing.
+            val request = LocationRequest.Builder(intervalMillis)
+                .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+                .setMinUpdateIntervalMillis(0L)
+                .setMaxUpdateDelayMillis(0L)
+                .setMinUpdateDistanceMeters(minDistanceMeters)
+                .build()
+            locationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER,
+                request,
+                callbackExecutor,
+                activeListener,
+            )
+        } else {
             locationManager.requestLocationUpdates(
                 LocationManager.GPS_PROVIDER,
                 intervalMillis,
@@ -130,6 +183,47 @@ class AndroidLocationManagerSource(
                 activeListener,
                 looper,
             )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun requestInitialFreshFix(onLocation: (NativeRawLocation) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        cancelInitialFixRequest()
+        val signal = CancellationSignal()
+        initialFixSignal = signal
+        runCatching {
+            locationManager.getCurrentLocation(
+                LocationManager.GPS_PROVIDER,
+                signal,
+                callbackExecutor,
+            ) { location ->
+                if (initialFixSignal !== signal || listener == null) return@getCurrentLocation
+                initialFixSignal = null
+                if (location == null) return@getCurrentLocation
+                val ageNanos = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
+                if (ageNanos in 0L..MAX_INITIAL_FIX_AGE_NANOS) {
+                    liveFixSeen.set(true)
+                    onLocation(location.toNativeRawLocation())
+                }
+            }
+        }
+    }
+
+    private fun cancelInitialFixRequest() {
+        val signal = initialFixSignal ?: return
+        initialFixSignal = null
+        runCatching { signal.cancel() }
+    }
+
+    private fun sendExtraCommandSafe(command: String): Boolean = runCatching {
+        locationManager.sendExtraCommand(LocationManager.GPS_PROVIDER, command, null)
+    }.getOrDefault(false)
+
+    @SuppressLint("MissingPermission")
+    private fun restoreListener(activeListener: LocationListener, intervalMillis: Long): Boolean =
+        runCatching {
+            registerLocationUpdates(activeListener, intervalMillis)
         }.isSuccess
 
     override suspend fun lastKnown(): NativeRawLocation? {
@@ -174,4 +268,16 @@ class AndroidLocationManagerSource(
         timestampMillis = time,
         provider = provider,
     )
+
+    private companion object {
+        const val NEVER_PRIMED = Long.MIN_VALUE
+        const val PRIME_COOLDOWN_COLD_MILLIS = 30_000L
+        const val PRIME_COOLDOWN_AFTER_FIX_MILLIS = 30 * 60_000L
+        const val MAX_INITIAL_FIX_AGE_NANOS = 10_000_000_000L
+        val lastPrimeAttemptMillis = AtomicLong(NEVER_PRIMED)
+        val liveFixSeen = AtomicBoolean(false)
+        val assistanceExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "roadstr-gnss-assist").apply { isDaemon = true }
+        }
+    }
 }

@@ -27,6 +27,8 @@ data class NativeMapCameraCommand(
     val paddingTopPixels: Double = 0.0,
     val paddingRightPixels: Double = 0.0,
     val paddingBottomPixels: Double = 0.0,
+    /** When true, keeps the map's current center, zoom, tilt and padding and only eases bearing. */
+    val preserveViewport: Boolean = false,
 )
 
 data class NativeMapCameraBounds(
@@ -138,24 +140,47 @@ class NativeMapCameraSession {
      * The compass button: swaps heading-up and north-up, with the zoom and pitch
      * each mode already had, and returns the new [headingUp][NativeMapCameraSessionState.headingUp].
      *
-     * An orientation only shows on a camera that follows the vehicle, so after a
-     * pan the follow is brought back too; without that the tap changed nothing on
-     * screen. The session is the only owner of the choice: starting or ending a
-     * trip configures heading-up here, and the button reads it from [state].
+     * Always eases immediately into the chosen orientation — both when already
+     * following and after a pan/rotate gesture — so a tap never crawls through
+     * the follow turn-rate cap or stays silent before the first GPS fix arrives.
+     * The session is the only owner of the choice: starting or ending a trip
+     * configures heading-up here, and the button reads it from [state].
      */
     fun toggleOrientation(
         navigating: Boolean,
         screenHeightPixels: Double,
         nowMillis: Long,
     ): Boolean = synchronized(lock) {
+        val nextHeadingUp = !headingUp
         configure(
-            headingUp = !headingUp,
+            headingUp = nextHeadingUp,
             navigating = navigating,
-            zoom = DEFAULT_ZOOM,
+            zoom = zoom,
             pitchDegrees = if (navigating) NAVIGATION_PITCH else FREE_DRIVE_PITCH,
             screenHeightPixels = screenHeightPixels,
         )
-        if (!followEnabled) recenter(nowMillis)
+        if (fix != null) {
+            recenter(nowMillis)
+        } else {
+            // Re-arm follow for the first incoming fix and immediately ease the
+            // current viewport's bearing (without moving center or zoom) so a
+            // manually rotated map still snaps cleanly before GPS locks.
+            followEnabled = true
+            frameActive = false
+            val targetBearing = if (nextHeadingUp) (compassHeading ?: 0.0) else 0.0
+            commandSequence += 1
+            command = NativeMapCameraCommand(
+                sequence = commandSequence,
+                center = NativeMapPoint(0.0, 0.0),
+                zoom = zoom,
+                bearingDegrees = normalizeBearing(targetBearing),
+                pitchDegrees = pitchDegrees,
+                motion = NativeMapCameraMotion.Ease,
+                durationMillis = RECENTER_DURATION_MILLIS,
+                preserveViewport = true,
+            )
+            publish()
+        }
         headingUp
     }
 
@@ -216,7 +241,7 @@ class NativeMapCameraSession {
         val normalized = degrees?.takeIf { it.isFinite() }?.let(::normalizeBearing)
         if (compassHeading == normalized) return false
         compassHeading = normalized
-        if (followEnabled && fix != null) frameActive = true
+        if (headingUp && followEnabled && fix != null) frameActive = true
         publish()
         true
     }

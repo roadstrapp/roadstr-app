@@ -367,15 +367,49 @@ class NativeMapCameraSessionTest {
     }
 
     @Test
-    fun `without a fix the compass only remembers the choice`() {
+    fun `without a fix the compass re-arms follow and eases the viewport bearing`() {
         val session = NativeMapCameraSession()
         session.onUserGesture()
 
         assertFalse(session.toggleOrientation(navigating = false, screenHeightPixels = 800.0, nowMillis = 1_000))
 
         assertFalse(session.state.value.headingUp)
-        assertFalse(session.state.value.followEnabled)
-        assertEquals(null, session.state.value.command)
+        assertTrue(session.state.value.followEnabled)
+        val north = requireNotNull(session.state.value.command)
+        assertTrue(north.preserveViewport)
+        assertEquals(NativeMapCameraMotion.Ease, north.motion)
+        assertEquals(0.0, north.bearingDegrees, 0.0)
+
+        session.setCompassHeading(215.0)
+        assertTrue(session.toggleOrientation(navigating = false, screenHeightPixels = 800.0, nowMillis = 2_000))
+
+        val heading = requireNotNull(session.state.value.command)
+        assertTrue(heading.preserveViewport)
+        assertEquals(215.0, heading.bearingDegrees, 0.0)
+    }
+
+    @Test
+    fun `tapping the compass eases immediately and uses the live compass heading from north-up`() {
+        val session = NativeMapCameraSession()
+        session.submitFix(1, point, 10.0, 0.0, 1_000)
+        session.advanceFrame(1_000)
+        session.setCompassHeading(140.0)
+
+        // Switching to north-up eases to 0° immediately without waiting for follow ticks.
+        assertFalse(session.toggleOrientation(navigating = false, screenHeightPixels = 800.0, nowMillis = 2_000))
+        val north = requireNotNull(session.state.value.command)
+        assertEquals(NativeMapCameraMotion.Ease, north.motion)
+        assertEquals(0.0, north.bearingDegrees, 0.0)
+
+        // While north-up, compass updates stay stored without waking the camera loop.
+        assertTrue(session.setCompassHeading(230.0))
+        assertFalse(session.state.value.frameActive)
+
+        // Switching back to heading-up eases straight to the latest compass heading.
+        assertTrue(session.toggleOrientation(navigating = false, screenHeightPixels = 800.0, nowMillis = 3_000))
+        val headingUp = requireNotNull(session.state.value.command)
+        assertEquals(NativeMapCameraMotion.Ease, headingUp.motion)
+        assertEquals(230.0, headingUp.bearingDegrees, 0.0)
     }
 
     @Test

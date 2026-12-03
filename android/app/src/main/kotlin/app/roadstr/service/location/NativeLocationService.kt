@@ -54,6 +54,12 @@ interface NativeLocationSource {
 
     /** Updates the platform request cadence without creating a second listener. */
     suspend fun updateIntervalMillis(intervalMillis: Long): Boolean = false
+
+    /**
+     * Best-effort request for the platform GNSS engine to refresh its assistance
+     * data (PSDS/XTRA orbits and time) through AOSP LocationManager. Non-blocking.
+     */
+    fun primeAssistance() = Unit
 }
 
 fun interface NativeLocationClock {
@@ -193,6 +199,12 @@ class NativeLocationService(
         }
     }
 
+    /** Best-effort GNSS assistance refresh; safe to call while a fix is being acquired. */
+    fun primeAssistance() {
+        if (disposed) return
+        runCatching { source.primeAssistance() }
+    }
+
     /** Stops delivery and makes future starts no-ops. The caller owns [scope]. */
     suspend fun dispose() = lifecycleMutex.withLock {
         if (disposed) return@withLock
@@ -252,6 +264,8 @@ class NativeLocationService(
     private suspend fun startSourceLocked(): Boolean {
         running = true
         lastCallbackAtMillis = clock.nowMillis()
+        // Kick off PSDS/XTRA + time assistance alongside the listener without blocking start().
+        runCatching { source.primeAssistance() }
         val started = try {
             source.start(::onRawLocation)
         } catch (cancelled: CancellationException) {

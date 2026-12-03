@@ -1483,10 +1483,10 @@ fun NativeRoadstrShell(
             val target = height - navPanelHeightPixels - gap
             cameraSession.setNavigationTopPadding((2.0 * target - height).coerceIn(0.0, height * 0.7))
         }
-        // At a standstill outside navigation the heading-up map turns with the
-        // phone's compass, as on the Flutter screen; in motion it follows the
-        // GPS course and the route instead.
-        val compassWanted = !activeNavigationState.active && cameraState.headingUp && cameraState.followEnabled
+        // At a standstill outside navigation the phone's compass keeps the
+        // cursor pointed where the user faces (in north-up too) and turns the
+        // map in heading-up; in motion the GPS course and route take over.
+        val compassWanted = !activeNavigationState.active
         val compassLifecycle = LocalLifecycleOwner.current
         DisposableEffect(compassWanted, compassLifecycle, performanceProfile) {
             if (!compassWanted) {
@@ -1502,6 +1502,7 @@ fun NativeRoadstrShell(
                 } else {
                     headingTracker.adopt(azimuth)
                     cameraSession.setCompassHeading(azimuth)
+                    cursorSession.updateHeading(azimuth)
                 }
             }
             val observer = LifecycleEventObserver { _, event ->

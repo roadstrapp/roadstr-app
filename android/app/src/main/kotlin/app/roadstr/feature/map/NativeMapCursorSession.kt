@@ -57,6 +57,22 @@ class NativeMapCursorSession(
         true
     }
 
+    /** Updates the cursor's facing angle between GPS fixes (e.g. from the phone compass at rest). */
+    fun updateHeading(headingDegrees: Double?): Boolean = synchronized(lock) {
+        require(headingDegrees == null || headingDegrees.isFinite()) { "Cursor heading must be finite" }
+        val current = _state.value
+        if (current.point == null) return false
+        val normalized = headingDegrees?.let { ((it % 360.0) + 360.0) % 360.0 }
+        val previous = current.headingDegrees
+        if (previous == normalized) return false
+        if (previous != null && normalized != null) {
+            val delta = kotlin.math.abs((normalized - previous + 540.0) % 360.0 - 180.0)
+            if (delta < MIN_HEADING_UPDATE_DEGREES) return false
+        }
+        _state.value = current.copy(headingDegrees = normalized)
+        true
+    }
+
     /** Hides the cursor and fences late fixes at or below [sequence]. */
     fun clear(sequence: Long): Boolean = synchronized(lock) {
         require(sequence >= 0) { "Cursor sequence must be non-negative" }
@@ -97,6 +113,7 @@ class NativeMapCursorSession(
 
     private companion object {
         const val NO_CURSOR_SEQUENCE = -1L
+        const val MIN_HEADING_UPDATE_DEGREES = 0.5
 
         fun requireValidPoint(point: NativeMapPoint) {
             require(point.latitude.isFinite() && point.latitude in -90.0..90.0) {

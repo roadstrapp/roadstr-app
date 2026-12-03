@@ -72,6 +72,19 @@ class NativeMapCursorSessionTest {
     }
 
     @Test
+    fun `heading updates rotate a placed cursor without advancing sequence`() {
+        val session = NativeMapCursorSession()
+        assertFalse(session.updateHeading(90.0))
+
+        session.submitPosition(5, point, headingDegrees = 10.0)
+        assertTrue(session.updateHeading(135.0))
+        assertFalse(session.updateHeading(135.2))
+        assertEquals(5L, session.state.value.sequence)
+        assertEquals(135.0, session.state.value.headingDegrees!!, 0.0)
+        assertTrue(session.submitPosition(6, point, headingDegrees = 200.0))
+    }
+
+    @Test
     fun `top-down visual frame matches Flutter shadow geometry`() {
         val frame = NativeMapCursorVisualPolicy.frame(0.0)
 
