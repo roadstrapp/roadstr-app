@@ -41,6 +41,8 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+# Images written by a failing golden test
+/test/failures/
 
 # Symbolication related
 app.*.symbols
