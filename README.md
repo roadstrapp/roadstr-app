@@ -70,12 +70,14 @@ production update path, migration, navigation and the surrounding integrations:
   [docs/interoperability/MESHCORE_NOSTR.md](docs/interoperability/MESHCORE_NOSTR.md).
 - *Sharing the radio with MeshCore Open.* This needs an app on the phone that serves the
   [MeshCore Local API](https://github.com/jooray/meshcore-local-api). A ready-made one is
-  [MeshCore Hub](https://zapstore.dev/apps/today.cypherpunk.meshcorehub): MeshCore Open with the local API from
-  [zjs81/meshcore-open#628](https://github.com/zjs81/meshcore-open/pull/628), only a small change on top of MeshCore Open. It has its
-  own package (`today.cypherpunk.meshcorehub`) and installs next to the official app; keep only one of the two connected to the
-  radio. Get it from [Zapstore](https://zapstore.dev/apps/today.cypherpunk.meshcorehub) or
-  [GitHub](https://github.com/jooray/meshcore-open/releases/latest). It serves protocol 1 of the spec, which Roadstr follows from
-  [#15](https://github.com/roadstrapp/roadstr-app/pull/15) on. Once #628 is merged, the official MeshCore Open will do the same.
+  [MeshCore Hub](https://zapstore.dev/apps/today.cypherpunk.meshcorehub), a third-party build by
+  [jooray](https://github.com/jooray) of MeshCore Open with the local API proposed in
+  [zjs81/meshcore-open#628](https://github.com/zjs81/meshcore-open/pull/628), radio reconnection changes of its own, and the API
+  switched on from the start. It is not the official MeshCore Open, and the Roadstr project does not maintain it. It has its own
+  package (`today.cypherpunk.meshcorehub`) and installs next to the official app; keep only one of the two connected to the radio.
+  Get it from [Zapstore](https://zapstore.dev/apps/today.cypherpunk.meshcorehub) or
+  [GitHub](https://github.com/jooray/meshcore-open/releases/latest). It serves protocol 1 of the spec: Roadstr 1.5.1 and earlier
+  cannot pair with it, a later release is needed. If #628 is merged, the official MeshCore Open will offer the API too.
 
 The details, risk by risk, are in [docs/kotlin-rewrite/RISKS.md](docs/kotlin-rewrite/RISKS.md) and
 [docs/kotlin-rewrite/FEATURE_PARITY.md](docs/kotlin-rewrite/FEATURE_PARITY.md).
