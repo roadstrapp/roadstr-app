@@ -14,7 +14,7 @@ Repo: https://github.com/roadstrapp/roadstr-app.git
 Builds:
   - versionName: 0.5.11
     versionCode: 2050
-    commit: 5af64dffa4f058411c6e9b46ef9486df8a269f2d
+    commit: 4d8698f3255bd1a20221c198b3e31ef434d64de1
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -47,7 +47,7 @@ Builds:
 
   - versionName: 1.0.0
     versionCode: 2060
-    commit: 4586dbdb6de55eb42ed7d59d9f047737d83e90d7
+    commit: 2cf0e226af5a5ec9596a61ca01c8081f13863c00
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -80,7 +80,7 @@ Builds:
 
   - versionName: 1.1.0
     versionCode: 2062
-    commit: 0acc92471aa0f66ec784e7d10209be51378278b6
+    commit: 7f3b9b107cad846502ce1351df5daaa0679ac9bc
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -113,7 +113,7 @@ Builds:
 
   - versionName: 1.2.0
     versionCode: 2063
-    commit: af05376bc43e8a1ac4e1495a5f4181cdf1608caf
+    commit: 30b41df293af4aeb14de1023b01f95a149fcf763
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -150,7 +150,7 @@ Builds:
 
   - versionName: 1.2.1
     versionCode: 2064
-    commit: 7b974e0498c3721c8c5d49108332642a31e253fa
+    commit: c75ad3d867c65e42ac341115d36b265cd37a5d0b
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -187,7 +187,7 @@ Builds:
 
   - versionName: 1.2.2
     versionCode: 2065
-    commit: de407188a6ecb0f967b460d9db383033fb3b8f73
+    commit: 64d471cb66524a0b0ea790812a0ec2a323a96ea8
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -224,7 +224,7 @@ Builds:
 
   - versionName: 1.2.3
     versionCode: 2066
-    commit: 870f447ad11ed963d571fa9ba42364408a9b952e
+    commit: 6c117973927b061fedcd39f6a7234d34f22af8fc
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -260,7 +260,7 @@ Builds:
     ndk: 27.1.12297006
   - versionName: 1.3.0
     versionCode: 2067
-    commit: 6f5101cc842f39df03ba54b630a3b0a6a44859a2
+    commit: 2274bc4dd03c12b1f50aba21b89d4cc880ef029b
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -296,7 +296,7 @@ Builds:
     ndk: 27.1.12297006
   - versionName: 1.4.0
     versionCode: 2068
-    commit: 9cabcb55fcf6b5ed1b9155ce39532e5e67803534
+    commit: 0c6ec0264e5d396da0efcde1f7f92ffa87a28752
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -332,7 +332,7 @@ Builds:
     ndk: 27.1.12297006
   - versionName: 1.5.0
     versionCode: 2069
-    commit: 31d828a0ed00afa32ea91cd5a3e0b61bece25be2
+    commit: 06f3d69cb2efb91e6fc0455da4db5af192a0937b
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -368,7 +368,7 @@ Builds:
     ndk: 27.1.12297006
   - versionName: 1.5.1
     versionCode: 2070
-    commit: 7c4bcfaeef2927a94a34898d1965a4692b1441fd
+    commit: 68a9b398fbd333846e7befb96d1eb75c1551d1d4
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -404,7 +404,7 @@ Builds:
     ndk: 27.1.12297006
   - versionName: 1.5.2
     versionCode: 2071
-    commit: 2eb6e11ce9f8cbf4a64ed735fe86e2e42e64897d
+    commit: 161b52ba2126100eb03ff079515b2961826cef65
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
@@ -440,7 +440,7 @@ Builds:
     ndk: 27.1.12297006
   - versionName: 1.5.3
     versionCode: 2072
-    commit: 515c5d0c5c818a15c261978038cdff0119a6579f
+    commit: d292300e0309bab3bbb7c26fa8f8c2322d36f4c4
     sudo:
       - apt-get update
       - apt-get install -y build-essential cmake
