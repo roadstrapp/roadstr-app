@@ -1,6 +1,6 @@
 name: roadstr
 description: Roadstr — Decentralised navigation with Nostr road events and Lightning zaps
-version: 1.5.2+2071
+version: 1.5.3+2072
 publish_to: 'none'
 
 environment:

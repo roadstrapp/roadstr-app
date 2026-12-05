@@ -4,6 +4,14 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+## [1.5.3] — 2026-12-05
+
+Maintenance release: the app works as in 1.5.2.
+
+### Changed
+
+- The offline speech engine libraries are rebuilt, and the release build tooling is updated.
+
 ## [1.5.2] — 2026-12-05
 
 Road events over MeshCore Open and Slovak translations, both contributed by [jooray](https://github.com/jooray).

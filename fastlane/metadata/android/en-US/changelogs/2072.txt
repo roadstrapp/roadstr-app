@@ -1,0 +1,1 @@
+Maintenance release: the app works as in 1.5.2. The offline speech engine libraries are rebuilt.
