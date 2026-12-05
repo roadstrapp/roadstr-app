@@ -58,6 +58,18 @@ void main() {
     expect(gradle, contains('verifyBundledNativeAssets'));
   });
 
+  test('vendored native libraries do not depend on where they were built', () {
+    final home = RegExp(r'/(home|Users)/[A-Za-z0-9._-]+/');
+    final libs = Directory('$_main/jniLibs')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.so'));
+    for (final lib in libs) {
+      final text = String.fromCharCodes(lib.readAsBytesSync());
+      expect(home.hasMatch(text), isFalse, reason: lib.path);
+    }
+  });
+
   test('the engine ships for arm64 only, so no other ABI carries a half engine', () {
     for (final abi in ['armeabi-v7a', 'x86_64', 'x86']) {
       final dir = Directory('$_main/jniLibs/$abi');

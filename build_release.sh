@@ -21,6 +21,79 @@ command -v apksigner >/dev/null 2>&1 || error "apksigner not found — install A
 command -v keytool >/dev/null 2>&1 || error "keytool not found — install a JDK"
 command -v aapt >/dev/null 2>&1 || error "aapt not found — install Android SDK Build Tools"
 command -v sha256sum >/dev/null 2>&1 || error "sha256sum not found"
+command -v python3 >/dev/null 2>&1 || error "python3 not found"
+
+# ── Staging directory ─────────────────────────────────────────────────────────
+# libapp.so records the path the Dart code was compiled from. So that a release
+# does not depend on where the checkout lives, a checkout in a personal directory
+# is copied to a staging directory, built there, and the results are brought back.
+LOGIN="$(id -un)"
+is_personal_path() {
+    case "$1/" in
+        "${HOME%/}"/* | */"$LOGIN"/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+if is_personal_path "$(pwd -P)"; then
+    STAGE="${ROADSTR_BUILD_DIR:-/tmp/roadstr-build}"
+    [[ "$STAGE" = /* ]] || error "ROADSTR_BUILD_DIR must be an absolute path: $STAGE"
+    if is_personal_path "$STAGE"; then error "ROADSTR_BUILD_DIR is a personal directory too: $STAGE"; fi
+    command -v git >/dev/null 2>&1 || error "git not found"
+    # Only a directory this script made is ever removed.
+    if [ -e "$STAGE" ]; then
+        [ -O "$STAGE" ] && [ -f "$STAGE/.roadstr-build" ] \
+            || error "$STAGE exists and was not made by this script"
+        rm -rf -- "$STAGE"
+    fi
+    mkdir -m 700 "$STAGE" || error "Could not create $STAGE"
+    touch "$STAGE/.roadstr-build"
+    trap 'rm -rf -- "$STAGE"' EXIT
+    mkdir "$STAGE/roadstr"
+
+    # The tracked files as they are in the working tree.
+    git ls-files -z \
+        | while IFS= read -r -d '' path; do
+            if [ -f "$path" ] || [ -L "$path" ]; then printf '%s\0' "$path"; fi
+        done \
+        | tar --null --no-recursion -T - -cf - \
+        | tar -xf - -C "$STAGE/roadstr"
+    untracked="$(git ls-files --others --exclude-standard)"
+    if [ -n "$untracked" ]; then
+        warning "Untracked files are not part of this build:"
+        printf '%s\n' "$untracked" | sed 's/^/     /'
+    fi
+
+    # Signing material is linked, never copied.
+    if [ -f android/key.properties ]; then
+        ln -s "$SCRIPT_DIR/android/key.properties" "$STAGE/roadstr/android/key.properties"
+        store="$(sed -n 's/^storeFile=//p' android/key.properties | tr -d '[:space:]')"
+        if [ -n "$store" ] && [[ "$store" != /* ]]; then
+            for base in . android android/app; do
+                if [ -f "$base/$store" ]; then
+                    mkdir -p "$(dirname "$STAGE/roadstr/$base/$store")"
+                    ln -sf "$SCRIPT_DIR/$base/$store" "$STAGE/roadstr/$base/$store"
+                fi
+            done
+        fi
+    fi
+
+    info "Building from the staging copy $STAGE/roadstr"
+    "$STAGE/roadstr/build_release.sh"
+
+    built="$STAGE/roadstr/build"
+    version="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)"
+    symbols="build/release-symbols/$version"
+    mkdir -p build/app/outputs/flutter-apk build/debug-symbols "$symbols"
+    cp "$built"/app/outputs/flutter-apk/*.apk build/app/outputs/flutter-apk/
+    cp "$built/release-manifest.tsv" build/
+    cp "$built"/debug-symbols/* build/debug-symbols/
+    cp "$built"/debug-symbols/* "$built/app/outputs/mapping/release/mapping.txt" \
+        "$built/release-manifest.tsv" "$symbols/"
+    info "APKs copied back to $SCRIPT_DIR/build/app/outputs/flutter-apk"
+    info "Symbols and R8 mapping kept in $SCRIPT_DIR/$symbols"
+    exit 0
+fi
 
 # Reject identity, version, hardening, ABI and store-metadata drift before
 # touching credentials or spending time on a release build. A candidate must
@@ -100,6 +173,15 @@ tools/kotlin_rewrite/audit_android_release.sh \
     --expected-cert-sha256 "$EXPECTED_CERT_SHA256" \
     --output "$RELEASE_MANIFEST" \
     --require-upgrade
+
+# A published APK must not depend on the directories of the machine that built it.
+info "Checking that the artifacts are free of local paths..."
+python3 -I tools/check_build_paths.py \
+    "$ARTIFACT_DIR/app-release.apk" \
+    "$ARTIFACT_DIR/app-arm64-v8a-release.apk" \
+    "$ARTIFACT_DIR/app-armeabi-v7a-release.apk" \
+    "$ARTIFACT_DIR/app-x86_64-release.apk" \
+    || error "An artifact contains a local path: do not publish these APKs."
 
 echo ""
 echo "─────────────────────────────────────────────────────────────────────────"

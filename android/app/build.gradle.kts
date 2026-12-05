@@ -34,6 +34,29 @@ if (hasReleaseSigningConfig && releaseStoreFile?.isFile != true) {
     throw GradleException("Release keystore not found: $configuredStorePath")
 }
 
+// ── Release builds do not depend on where they are compiled ───────────────────
+// libapp.so records the path of the plugin registrant Flutter generates under
+// .dart_tool/, and Flutter's Gradle plugin offers no way to rewrite it.
+// build_release.sh compiles from a staging copy of the checkout; this stops a
+// signed release compiled directly from a personal directory. F-Droid builds
+// carry no key.properties and are not affected.
+val checkoutPath: String = rootProject.projectDir.parentFile.canonicalPath + "/"
+val checkoutIsPersonal =
+    checkoutPath.startsWith(System.getProperty("user.home").trimEnd('/') + "/") ||
+        checkoutPath.contains("/" + System.getProperty("user.name") + "/")
+val anyPathAllowed = providers.gradleProperty("roadstrAllowAnyPath").orNull == "true"
+if (hasReleaseSigningConfig && checkoutIsPersonal && !anyPathAllowed) {
+    tasks.matching { it.name == "compileFlutterBuildRelease" }.configureEach {
+        doFirst {
+            throw GradleException(
+                "A signed release compiled here would record $checkoutPath in libapp.so. " +
+                    "Use ./build_release.sh. For a build that will never be shared, set " +
+                    "ORG_GRADLE_PROJECT_roadstrAllowAnyPath=true.",
+            )
+        }
+    }
+}
+
 android {
     namespace = "app.roadstr"
     compileSdk = 36
@@ -270,9 +293,9 @@ val bundledNativeChecksums = mapOf(
     "src/main/jniLibs/arm64-v8a/libc++_shared.so" to
         "e69496a4aeb51ebe61d0775ae9fefc76eee640f12317aa5174da67e5d4ec8fd6",
     "src/main/jniLibs/arm64-v8a/libofflinestt_armv8.so" to
-        "fea66211f5e2b6f7a355b8aa03e021c6a8b6d502461b618d0cf0f39cb0b718f4",
+        "18830b39b201984963751a4984b248a365363de03af2a4750d278a7c2e074902",
     "src/main/jniLibs/arm64-v8a/libofflinestt_dotprod.so" to
-        "879cf4ae8f1b04073389123d242202d5ef6c8f62bbcaee3cf9e84972fce49211",
+        "b1ea00a45ec655b65fdb7aeefe83b2310cb0820f34a09069181293130238fdee",
     "src/main/jniLibs/arm64-v8a/libofflinestt_cpu_probe.so" to
         "d69225d765cf9ffffe8cad25b6d27805e679ee4623707003ccd299eddfbf5984",
     "../../assets/espeak-ng-data.tar.gz" to

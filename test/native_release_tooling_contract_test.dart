@@ -42,6 +42,41 @@ void main() {
     ]) {
       expect(script, contains(artifact), reason: '$artifact is not audited');
     }
+    expect(script, contains('tools/check_build_paths.py'));
+  });
+
+  test('a signed release is compiled independently of the checkout location', () {
+    final script = File('build_release.sh').readAsStringSync();
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+
+    // The script stages the build; Gradle stops whoever bypasses the script.
+    expect(script, contains('ROADSTR_BUILD_DIR'));
+    expect(gradle, contains('compileFlutterBuildRelease'));
+    expect(gradle, contains('roadstrAllowAnyPath'));
+  });
+
+  test('the build path check rejects local paths, packed or not', () {
+    final root = Directory.systemTemp.createTempSync('roadstr-build-paths-');
+    try {
+      const localPath = '/home/ghost/.cargo/registry/src/ggml.c';
+      File write(String name, List<int> bytes) =>
+          File('${root.path}/$name')..writeAsBytesSync(bytes);
+      int check(File file) => Process.runSync(
+            'python3',
+            ['-I', 'tools/check_build_paths.py', file.path],
+            environment: {
+              ...Platform.environment,
+              'HOME': '/home/ghost',
+              'USER': 'ghost',
+            },
+          ).exitCode;
+
+      expect(check(write('clean.so', '/cargo/registry/ggml.c'.codeUnits)), 0);
+      expect(check(write('plain.so', localPath.codeUnits)), 1);
+      expect(check(write('packed.gz', gzip.encode(localPath.codeUnits))), 1);
+    } finally {
+      root.deleteSync(recursive: true);
+    }
   });
 
   test('official artifact audit records identity ABI hashes and certificate',

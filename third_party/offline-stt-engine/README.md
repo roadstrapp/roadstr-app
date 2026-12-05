@@ -4,7 +4,7 @@ The engine behind Roadstr's offline voice search: one utterance of 16 kHz mono a
 on the phone, with no network and no Google component. It lives in its own repository so other
 apps can use it too, and is vendored here as source plus pinned binaries.
 
-* **Source:** [`engine/`](https://github.com/roadstrapp/offline-speech-to-text/tree/880be97bb11f041435386e1875facf858df17462/engine)
+* **Source:** [`engine/`](https://github.com/roadstrapp/offline-speech-to-text/tree/5301091e2e967efbf4de43143fde3e84e74b371b/engine)
   of `roadstrapp/offline-speech-to-text`, at the commit in [SOURCE_COMMIT](SOURCE_COMMIT). That
   repository is a copy of *Offline Speech to Text* by Noah Mühl (MIT) with `engine/` added;
   see its `FORK.md` for how it stays in sync with the original.
@@ -33,8 +33,10 @@ SHA-256 in `android/app/build.gradle.kts` (`bundledNativeChecksums`). [`SHA256SU
 the same values plus the Kotlin sources.
 
 [`rebuild.sh`](rebuild.sh) clones the pinned source, builds it, and compares every file with
-`SHA256SUMS`. The build is reproducible: building from a different directory gave byte-identical
-libraries. Run it after changing anything here.
+`SHA256SUMS`. The build is reproducible: building from another directory and with another Cargo
+home gives byte-identical libraries. The
+committed files were built with Rust 1.95.0, cargo-ndk 4.1.2 and NDK 27.1.12297006. Run it after
+changing anything here.
 
 ## The model
 
