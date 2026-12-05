@@ -4,6 +4,10 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+## [1.5.2] — 2026-12-05
+
+Road events over MeshCore Open and Slovak translations, both contributed by [jooray](https://github.com/jooray).
+
 ### Changed
 
 - **MeshCore Open: protocol 1 of the MeshCore Local API.** The local API client follows the standalone
@@ -11,7 +15,10 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
   `meshcore-local-api-pair-v1:<nonce>` for the challenge's own nonce; a challenge with the old `meshcore-open-pair-v1:` prefix,
   another protocol or a malformed nonce is not signed and the connection is closed. Optional features are used only when the
   approved `hello` lists them in `capabilities`: `since` needs `replay`, `channels.join` needs `channels_join`. Needs MeshCore Open
-  `test/localapi-10` or later, or meshcored.
+  `test/localapi-10` or later, MeshCore Hub or meshcored; older MeshCore Open test builds no longer pair, while Roadstr 1.5.1 and
+  earlier cannot pair with the newer ones.
+- **Slovak:** 142 strings of the native screens that were still in English are translated, among them MeshCore, Journey,
+  performance profiles and public-transport modes.
 
 ## [1.5.1] — 2026-12-03
 

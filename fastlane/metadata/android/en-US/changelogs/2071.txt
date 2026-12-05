@@ -1,0 +1,1 @@
+MeshCore Open: Roadstr now follows protocol 1 of the MeshCore Local API, so it can pair with MeshCore Hub, current MeshCore Open test builds and meshcored (older test builds no longer pair). Many more screens are translated into Slovak. Both contributed by jooray.
