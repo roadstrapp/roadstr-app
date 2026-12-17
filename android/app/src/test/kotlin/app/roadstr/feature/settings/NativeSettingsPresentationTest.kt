@@ -135,7 +135,8 @@ class NativeSettingsPresentationTest {
 
     @Test
     fun `boolean keys preserve exact storage names and defaults`() {
-        assertEquals(22, NativeSettingsBooleanKey.entries.size)
+        assertEquals(23, NativeSettingsBooleanKey.entries.size)
+        assertFalse("the watch map gives the position to another app", NativeSettingsBooleanKey.WatchMap.defaultValue)
         assertEquals("autoDark", NativeSettingsBooleanKey.AutoDark.storageKey)
         assertEquals("darkMapEnabled", NativeSettingsBooleanKey.DarkMap.storageKey)
         assertEquals("roadstr_profile_public", NativeSettingsBooleanKey.ProfilePublic.storageKey)

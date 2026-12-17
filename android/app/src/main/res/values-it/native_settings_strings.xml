@@ -99,6 +99,9 @@
     <string name="native_journey_sync_enable">Sincronizza Journey con Nostr</string>
     <string name="native_journey_sync_enable_desc">Sincronizzazione cifrata facoltativa; non pubblica percorsi o coordinate</string>
     <string name="native_journey_open">Apri la dashboard Journey</string>
+    <string name="native_watch_section">Orologio</string>
+    <string name="native_watch_map">Mappa sull\'orologio</string>
+    <string name="native_watch_map_desc">Durante la navigazione dà posizione, percorso e strade vicine all\'app SpellboundFit su questo telefono, che li mostra sull\'orologio. Le strade lungo il percorso vengono chieste a Overpass (OpenStreetMap).</string>
     <string name="native_settings_voice_section">Voce di navigazione</string>
     <string name="native_settings_voice_guidance">Guida vocale</string>
     <string name="native_settings_voice_guidance_desc">Leggi le istruzioni di svolta ad alta voce durante la navigazione</string>

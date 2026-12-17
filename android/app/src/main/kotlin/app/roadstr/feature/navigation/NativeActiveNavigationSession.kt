@@ -60,6 +60,21 @@ data class NativeNavigationRerouteRequest(
     val straightLineDistanceMeters: Double,
 )
 
+/** The trip as a small map elsewhere needs it; [points] is the route's own list and never changes. */
+data class NativeNavigationMapView(
+    val revision: Long,
+    val mode: NativeRouteTransportMode,
+    val points: List<GeoPoint>,
+    val routePointIndex: Int,
+    val position: GeoPoint,
+    val headingDegrees: Double,
+    val speedKilometresPerHour: Double,
+    val progressMeters: Double,
+    val remainingMeters: Double,
+    val remainingSeconds: Double,
+    val maneuverMeters: Double,
+)
+
 data class NativeNavigationVoiceCue(
     val sequence: Long,
     val instruction: String,
@@ -680,6 +695,35 @@ class NativeActiveNavigationSession(
         voiceCue = null
         farAnnouncedSteps.clear()
         nearAnnouncedSteps.clear()
+    }
+
+    /** What a map outside the app shows of this trip; null when there is none. */
+    fun mapView(position: GeoPoint, headingDegrees: Double): NativeNavigationMapView? = synchronized(lock) {
+        val currentRoute = route ?: return null
+        val total = cumulative.lastOrNull() ?: return null
+        val input = input(
+            route = currentRoute,
+            stepCumulative = stepCumulative,
+            geometryTotalMeters = total,
+            progressMeters = progressMeters,
+            passedStepIndex = passedStepIndex,
+            speedKilometresPerHour = speedKilometresPerHour,
+            altitudeMeters = altitudeMeters,
+            voiceMuted = voiceMuted,
+        )
+        NativeNavigationMapView(
+            revision = revision,
+            mode = mode,
+            points = points,
+            routePointIndex = routePointIndex,
+            position = position,
+            headingDegrees = headingDegrees,
+            speedKilometresPerHour = speedKilometresPerHour,
+            progressMeters = progressMeters,
+            remainingMeters = input.remainingDistanceM,
+            remainingSeconds = input.remainingSeconds,
+            maneuverMeters = input.distanceToManeuverM,
+        )
     }
 
     private fun input(

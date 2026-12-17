@@ -67,6 +67,9 @@ internal object NativeGuidanceRuntimeHolder {
         current ?: NativeNavigationRuntime(context, names, NativeGuidancePlatform(context)).also { current = it }
     }
 
+    /** The runtime if there is one; unlike [obtain] it never starts one. */
+    fun peek(): NativeNavigationRuntime? = synchronized(lock) { current }
+
     /**
      * Takes a hold for an Activity. A new Activity (from the launcher or the notification) can
      * be created before the finishing one is destroyed; without counting, that late onDestroy

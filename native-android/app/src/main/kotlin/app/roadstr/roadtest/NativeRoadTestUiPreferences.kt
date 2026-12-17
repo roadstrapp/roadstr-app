@@ -61,6 +61,7 @@ class NativeRoadTestUiPreferences(
         favoritesSyncAutoEnabled = preferences.getBoolean("favorites_sync_auto", false),
         journeyEnabled = preferences.getBoolean("journey_enabled", false),
         journeySyncEnabled = preferences.getBoolean("journey_sync_enabled", false),
+        watchMapEnabled = preferences.getBoolean("watch_map", false),
         imperialUnits = preferences.getBoolean("imperial", false),
         speedometerStyle = NativeSpeedometerStyle.fromStorage(
             preferences.getString("speedometer", null),
@@ -115,6 +116,7 @@ class NativeRoadTestUiPreferences(
             .putBoolean("favorites_sync_auto", value.favoritesSyncAutoEnabled)
             .putBoolean("journey_enabled", value.journeyEnabled)
             .putBoolean("journey_sync_enabled", value.journeySyncEnabled && value.journeyEnabled)
+            .putBoolean("watch_map", value.watchMapEnabled)
             .putBoolean("imperial", value.imperialUnits)
             .putString("speedometer", value.speedometerStyle.storageValue)
             .putString("cursor_style", value.cursorStyle.storageValue)

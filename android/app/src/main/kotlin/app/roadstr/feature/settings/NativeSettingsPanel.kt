@@ -228,6 +228,7 @@ fun NativeSettingsPanel(
                 item { FavoritesSection(values) { onAction(revision, it) } }
                 item { SyncSection(values) { onAction(revision, it) } }
                 item { JourneySection(values) { onAction(revision, it) } }
+                item { WatchSection(values) { onAction(revision, it) } }
                 item { MeshSection(values) { onAction(revision, it) } }
                 item { VoiceSection(values) { onAction(revision, it) } }
                 if (values.speechStatus != NativeSettingsSpeechStatus.Hidden) {
@@ -237,6 +238,17 @@ fun NativeSettingsPanel(
                 item { Spacer(modifier = Modifier.height(18.dp)) }
             }
         }
+    }
+}
+
+@Composable
+private fun WatchSection(values: NativeSettingsInput, onAction: (NativeSettingsUiAction) -> Unit) {
+    SettingsSection(R.string.native_watch_section) {
+        ToggleRow(
+            R.string.native_watch_map,
+            R.string.native_watch_map_desc,
+            values.watchMapEnabled,
+        ) { onAction(NativeSettingsUiAction.BooleanChanged(NativeSettingsBooleanKey.WatchMap, it)) }
     }
 }
 

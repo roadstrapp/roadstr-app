@@ -106,6 +106,7 @@ android {
                     "../../android/app/src/main/kotlin/app/roadstr/service/search",
                     "../../android/app/src/main/kotlin/app/roadstr/service/speech",
                     "../../android/app/src/main/kotlin/app/roadstr/service/transit",
+                    "../../android/app/src/main/kotlin/app/roadstr/service/watchmap",
                 ),
             )
             kotlin.directories.add("src/system/kotlin")

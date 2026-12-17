@@ -1,5 +1,6 @@
 package app.roadstr.feature.navigation
 
+import app.roadstr.core.geo.GeoPoint
 import app.roadstr.core.network.RoutingParsedRoute
 import app.roadstr.core.network.SearchResponsePoint
 import app.roadstr.feature.home.NativeShellGpsFix
@@ -78,6 +79,9 @@ class NativeNavigationHost(
     val session = NativeActiveNavigationSession(hudSession, routeSession)
 
     private val heading = NativeShellHeadingTracker()
+
+    /** A copy other threads may read; the tracker itself belongs to the GPS collector. */
+    @Volatile private var headingDegrees = 0.0
     private val backoff = NativeRerouteBackoff()
     private var rerouteJob: Job? = null
     private var speedLimitJob: Job? = null
@@ -88,6 +92,12 @@ class NativeNavigationHost(
 
     /** Whether a trip is under way; the Activity and the service use it to decide what may be released. */
     val navigating: Boolean get() = session.state.value.active
+
+    /** The trip for a map outside the app, from any thread; null without a trip or a live position. */
+    fun mapView(): NativeNavigationMapView? {
+        val fix = gps.value.fix?.takeUnless { it.cached } ?: return null
+        return session.mapView(GeoPoint(fix.point.latitude, fix.point.longitude), headingDegrees)
+    }
 
     init {
         collectors += scope.launch { gps.collect { snapshot -> snapshot.fix?.let(::onFix) } }
@@ -128,6 +138,7 @@ class NativeNavigationHost(
             navigating = navigating,
             routeLocalBearingAt = if (navigating) session::routeLocalBearingAt else null,
         )
+        headingDegrees = heading.headingDegrees
     }
 
     private fun submit(fix: NativeShellGpsFix) {

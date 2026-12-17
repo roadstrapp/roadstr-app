@@ -99,6 +99,9 @@
     <string name="native_journey_sync_enable">Sync Journey with Nostr</string>
     <string name="native_journey_sync_enable_desc">Optional encrypted synchronization; never publishes routes or coordinates</string>
     <string name="native_journey_open">Open Journey dashboard</string>
+    <string name="native_watch_section">Watch</string>
+    <string name="native_watch_map">Map on the watch</string>
+    <string name="native_watch_map_desc">While navigating, gives your position, the route and the nearby streets to the SpellboundFit app on this phone, which shows them on the watch. The streets along the route are requested from Overpass (OpenStreetMap).</string>
     <string name="native_settings_voice_section">Navigacijos balsas</string>
     <string name="native_settings_voice_guidance">Balso nukreipimas</string>
     <string name="native_settings_voice_guidance_desc">Skaityti posūkio nurodymus garsiai navigacijos metu</string>

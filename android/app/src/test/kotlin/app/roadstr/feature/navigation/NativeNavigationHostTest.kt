@@ -64,6 +64,21 @@ class NativeNavigationHostTest {
     }
 
     @Test
+    fun `a map outside the app sees the trip, and nothing without one`() {
+        assertEquals(null, host.mapView())
+        val route = route()
+        start(route, revision = 4)
+        fix(route.polyline[1])
+        val view = host.mapView()!!
+        assertEquals(4L, view.revision)
+        assertEquals(route.polyline.size, view.points.size)
+        assertEquals(route.polyline[1].latitude, view.position.latitude, 1e-9)
+        assertTrue(view.progressMeters > 90.0 && view.remainingMeters > 0.0)
+        host.session.stop(5)
+        assertEquals(null, host.mapView())
+    }
+
+    @Test
     fun `a trip moves along with the gps feed alone and holds the platform while it lasts`() {
         val route = route()
         start(route, revision = 4)

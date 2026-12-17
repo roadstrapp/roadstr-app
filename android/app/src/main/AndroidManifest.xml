@@ -114,6 +114,12 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@style/NativeCanaryTheme" />
+        <!-- The map on a SpellboundOS watch. It answers only dev.spellboundfit, only during a trip,
+             and only after the person has turned it on in the settings (docs/WATCH_MAP.md). -->
+        <provider
+            android:name=".startup.WatchMapProvider"
+            android:authorities="app.roadstr.watchmap"
+            android:exported="true" />
         <service
             android:name=".service.navigation.NativeNavigationForegroundService"
             android:enabled="true"

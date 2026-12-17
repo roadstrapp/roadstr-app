@@ -120,6 +120,9 @@ enum class NativeSettingsBooleanKey(
     FavoritesSyncAuto("favoritesSyncAutoEnabled", false),
     JourneyEnabled("journeyEnabled", false),
     JourneySyncEnabled("journeySyncEnabled", false),
+
+    /** Show the trip on a SpellboundOS watch: position, route and streets go to SpellboundFit. */
+    WatchMap("watchMapEnabled", false),
     VoiceEnabled("voiceEnabled", true),
     OfflineRouting("offlineRoutingEnabled", false),
     OfflineOnlineFallback("offlineOnlineFallbackAllowed", false),
@@ -262,6 +265,8 @@ data class NativeSettingsInput(
     /** Journey, distance tracking and rewards are explicitly opt-in. */
     val journeyEnabled: Boolean = false,
     val journeySyncEnabled: Boolean = false,
+    /** Gives the position to another app on the phone, so it is explicitly opt-in. */
+    val watchMapEnabled: Boolean = false,
     val meshUseLocalApi: Boolean = false,
     val meshReceiveEnabled: Boolean = false,
     val meshSendEnabled: Boolean = false,
@@ -486,6 +491,7 @@ class NativeSettingsSession(
             NativeSettingsBooleanKey.JourneySyncEnabled -> current.copy(
                 journeySyncEnabled = value && current.journeyEnabled,
             )
+            NativeSettingsBooleanKey.WatchMap -> current.copy(watchMapEnabled = value)
             NativeSettingsBooleanKey.VoiceEnabled -> current.copy(voiceEnabled = value)
             NativeSettingsBooleanKey.OfflineRouting -> current.copy(offlineRoutingEnabled = value)
             NativeSettingsBooleanKey.OfflineOnlineFallback -> current.copy(offlineOnlineFallbackAllowed = value)

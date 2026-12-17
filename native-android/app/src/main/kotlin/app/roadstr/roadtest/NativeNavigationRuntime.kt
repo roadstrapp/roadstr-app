@@ -26,6 +26,9 @@ import app.roadstr.core.journey.JourneyMode
 import app.roadstr.core.journey.JourneyRecordCodec
 import app.roadstr.core.journey.JourneyStore
 import app.roadstr.feature.route.NativeRouteTransportMode
+import app.roadstr.service.network.NativeBoundedHttpClient
+import app.roadstr.service.watchmap.NativeWatchMapRoads
+import app.roadstr.service.watchmap.NativeWatchMapSource
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -148,6 +151,23 @@ internal class NativeNavigationRuntime(
     )
 
     val transitSession = NativeTransitNavigationSession()
+
+    private val watchRoads by lazy { NativeWatchMapRoads(NativeBoundedHttpClient()) }
+    private val watchMap = NativeWatchMapSource()
+
+    /**
+     * What the watch shows of the trip now; null without a trip, or when the person has not turned the
+     * watch map on. Called from a binder thread. The streets are fetched behind the answer, so the
+     * first ones hold only the route.
+     */
+    fun watchMap(heldScene: Int): NativeWatchMapSource.Answer? {
+        val stored = ui.load()
+        if (!stored.watchMapEnabled) return null
+        val view = host.mapView() ?: return null
+        val onlyOffline = stored.offlineRoutingEnabled && !stored.offlineOnlineFallbackAllowed
+        if (!onlyOffline && watchRoads.isDue(view)) scope.launch(Dispatchers.IO) { watchRoads.update(view) }
+        return watchMap.answer(view, watchRoads.current(), heldScene)
+    }
 
     val navigating: Boolean get() = host.navigating || transitSession.state.value.active
 
