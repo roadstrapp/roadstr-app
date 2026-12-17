@@ -13,7 +13,7 @@ void main() {
     expect(result.exitCode, 0, reason: '${result.stderr}');
     expect(
       result.stdout,
-      contains('release source contract valid: app.roadstr 1.5.3+2072'),
+      contains('release source contract valid: app.roadstr 1.6.0+2073'),
     );
   });
 
@@ -98,8 +98,8 @@ void main() {
       expect(result.exitCode, 0, reason: '${result.stderr}');
       final contents = manifest.readAsStringSync();
       expect(contents, contains('application_id\tapp.roadstr'));
-      expect(contents, contains('version_name\t1.5.3'));
-      expect(contents, contains('version_code\t2072'));
+      expect(contents, contains('version_name\t1.6.0'));
+      expect(contents, contains('version_code\t2073'));
       expect(
         RegExp(r'^artifact\t(?!variant).+$', multiLine: true)
             .allMatches(contents),
@@ -201,7 +201,7 @@ esac
 if [ "${ROADSTR_FAKE_BAD_ABI:-}" = 1 ] && [ "$apk" = app-arm64-v8a-release.apk ]; then
   abis="x86_64"
 fi
-printf "package: name='app.roadstr' versionCode='2072' versionName='1.5.3'\n"
+printf "package: name='app.roadstr' versionCode='2073' versionName='1.6.0'\n"
 printf "application-label:'Roadstr'\n"
 printf 'native-code:'
 for abi in $abis; do printf " '%s'" "$abi"; done

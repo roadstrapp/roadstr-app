@@ -4,6 +4,15 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-17
+
+### Added
+
+- **Map on the watch** (Settings → Watch, off by default). During navigation Roadstr gives the SpellboundFit app the position, the
+  route and the surrounding streets, which a SpellboundOS watch draws under the directions. Only SpellboundFit is answered, only
+  during a trip. The streets come from the Overpass servers Roadstr already uses, one request for a long stretch of the route;
+  with the offline-only setting nothing is asked and the watch shows the route alone. See [`docs/WATCH_MAP.md`](docs/WATCH_MAP.md).
+
 ## [1.5.3] — 2026-12-05
 
 Maintenance release: the app works as in 1.5.2.

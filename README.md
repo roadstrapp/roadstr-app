@@ -3,7 +3,7 @@
 **Roadstr** is an open-source, decentralised navigation app for Android, built on the [Nostr protocol](https://nostr.com/).  
 It combines real-time GPS turn-by-turn navigation with community-sourced traffic alerts published as Nostr events, public-transport journeys, on-device AI voice guidance, Lightning Network tips for contributors, and privacy-first map data powered by OpenStreetMap. Road reports use one event format shared with [Roadbeacon](https://github.com/jooray/roadbeacon) ([nips/road-events.md](https://github.com/jooray/roadbeacon/blob/main/nips/road-events.md)) and can, experimentally, travel over a MeshCore LoRa radio.
 
-> **Version 1.5.3** — Android only. A native Kotlin app (Jetpack Compose and MapLibre Native) since 1.0; 1.2 adds Explore, optional Journey achievements and private offline voice search, 1.2.1 adds a surveillance-camera report category and fixes the order of the spoken start and arrival announcements, 1.2.2 brings the speed-limit sign back when the public Overpass servers are down, defaults the screen brightness to 75% and draws road reports with illustrations instead of emoji, 1.2.3 redraws the Journey badges and the rotating coin, 1.3.0 shares one road-event format with Roadbeacon, lets votes decide how long a report stays on the map, can use MeshCore Open as the radio link, enlarges the speed-limit sign and route line, and closes several privacy and hardening gaps, 1.4.0 never recalculates a route into a U-turn on a motorway, moves the driven part of the route and the distance to an exit smoothly, counts that distance down in round numbers, and keeps the names of businesses and places found by search, 1.5.0 adds a map compass (north-up or direction of travel) and a “My location” button in the route planner, tightens privacy and link handling, and fixes many navigation, GPS, routing, search, offline-map, Nostr and MeshCore problems, 1.5.1 fixes map compass toggling and cursor sync and speeds up AOSP GNSS fix acquisition (no Google Play Services), 1.5.2 follows protocol 1 of the MeshCore Local API, so it pairs with the current servers, and translates many more screens into Slovak, and 1.5.3 is a maintenance release with rebuilt offline speech libraries.
+> **Version 1.6.0** — Android only. A native Kotlin app (Jetpack Compose and MapLibre Native) since 1.0; 1.2 adds Explore, optional Journey achievements and private offline voice search, 1.2.1 adds a surveillance-camera report category and fixes the order of the spoken start and arrival announcements, 1.2.2 brings the speed-limit sign back when the public Overpass servers are down, defaults the screen brightness to 75% and draws road reports with illustrations instead of emoji, 1.2.3 redraws the Journey badges and the rotating coin, 1.3.0 shares one road-event format with Roadbeacon, lets votes decide how long a report stays on the map, can use MeshCore Open as the radio link, enlarges the speed-limit sign and route line, and closes several privacy and hardening gaps, 1.4.0 never recalculates a route into a U-turn on a motorway, moves the driven part of the route and the distance to an exit smoothly, counts that distance down in round numbers, and keeps the names of businesses and places found by search, 1.5.0 adds a map compass (north-up or direction of travel) and a “My location” button in the route planner, tightens privacy and link handling, and fixes many navigation, GPS, routing, search, offline-map, Nostr and MeshCore problems, 1.5.1 fixes map compass toggling and cursor sync and speeds up AOSP GNSS fix acquisition (no Google Play Services), 1.5.2 follows protocol 1 of the MeshCore Local API, so it pairs with the current servers, and translates many more screens into Slovak, 1.5.3 is a maintenance release with rebuilt offline speech libraries, and 1.6.0 adds an optional navigation map for SpellboundOS watches via SpellboundFit.
 > The Flutter app of the 0.5.x line lives on the branch [`flutter-maintenance`](https://github.com/roadstrapp/roadstr-app/tree/flutter-maintenance).
 
 See the complete migration and release history in [CHANGELOG.md](CHANGELOG.md).
@@ -140,6 +140,7 @@ The details, risk by risk, are in [docs/kotlin-rewrite/RISKS.md](docs/kotlin-rew
 | NIP-58 badges — a client for definitions, awards and profile badges; Roadstr issues no official badges yet | 🧪 |
 | Offline voice search — speech recognised on the phone (Parakeet TDT 0.6B v3, 25 languages), after an optional 485 MB model download; falls back to the phone's recogniser (**not yet tried on a phone**) | 🧪 |
 | Downloadable offline maps — worldwide Geofabrik/Shortbread MBTiles catalog, 34k+ local city index, resumable verified downloads and local MapLibre rendering | ✅ |
+| Map on the watch — share position, route and surrounding streets with SpellboundFit for a SpellboundOS watch during navigation (off by default, *Settings → Watch*; [details](docs/WATCH_MAP.md)) | ✅ |
 
 ---
 
@@ -176,23 +177,24 @@ validate publishing the compatible copy on public relays, and translate the newe
 android/app/src/main/kotlin/app/roadstr/   # the app (Kotlin, Jetpack Compose)
 ├── core/          # pure logic with no Android dependency: Nostr protocol (NIP-01/04/19/44/46/47/57/78, BIP-340),
 │                  # the road-report interoperability codec and MeshCore companion protocol (core/protocol/interop,
-│                  # core/protocol/meshcore), routing and search protocols, navigation phrases, discovery
+│                  # core/protocol/meshcore), watch-map binary codec (core/watchmap), routing and search protocols,
+│                  # navigation phrases, discovery
 ├── feature/       # one package per screen or flow: home, map, navigation (HUD, host), onboarding, place, profile,
 │                  # report, route, saved, savedroute, savedtransit, offline, search, settings, transit, performance,
 │                  # voice, web, wikipedia, activity, history, discovery
 ├── service/       # I/O: Nostr relays, remote signer (bunker), zaps and NWC, MeshCore radio and bridge, routing, search,
-│                  # public transport (Transitous, Entur), offline packages, location, hazards, notifications and the
-│                  # navigation foreground service
+│                  # public transport (Transitous, Entur), offline packages, location, hazards, watch-map street/scene
+│                  # source (service/watchmap), notifications and the navigation foreground service
 ├── storage/       # preferences, secrets, saved places, history, pending reports
 ├── migration/     # the reader of the old (Flutter) app's data, transactional and fail-closed
-└── startup/       # the launcher activity, the one-time profile import, the guidance runtime holder
+└── startup/       # the launcher activity, the one-time profile import, the guidance runtime holder, WatchMapProvider
 android/app/src/test/                      # JVM tests of all of the above (about 1,400 cases)
 native-android/                            # the road-test app (same shell, own stores) and the optional GeckoView variant
 lib/                                       # the Flutter code of 0.5.x, kept on this branch (see below)
 test/                                      # Dart contract tests that pin the generated resources, the build and the docs
 tools/kotlin_rewrite/                      # generators for the Android string resources and test fixtures, release audit
 tools/interop/                             # independent generator of the road-report test vectors (stdlib-only Python)
-docs/                                      # plans, decisions, risks and release notes of the rewrite
+docs/                                      # plans, decisions, risks, watch-map protocol (WATCH_MAP.md) and rewrite notes
 docs/interoperability/                     # the road-report / MeshCore specification and its golden test vectors
 ```
 
@@ -398,6 +400,7 @@ The plan, the audit and every decision taken are in [docs/world-discovery/](docs
 - **Web results are opt-in.** Off by default, with no instance built in. When you switch them on, the instance you chose receives your search words, the name of your town for "near me" searches, your language and the safe-search level, and the search engines it uses may see them too. Names found in the results may then be looked up on OpenStreetMap (a name and a town, at most three per search). The optional in-app browser runs pages in a private session, stores nothing after it closes, and asks for no permission on a page's behalf. To run your own instance, see [docs/world-discovery/SELF_HOSTING.md](docs/world-discovery/SELF_HOSTING.md).
 - **Road reports are public and linkable** — publishing a report sends its exact coordinates, timestamp, content and Nostr public key to public relays. This is pseudonymous, not anonymous, and relay retention cannot be guaranteed.
 - **The optional MeshCore radio is public too, and not anonymous.** Anything sent over it can be read by anyone in radio range, with or without internet: position, time and the public key that signed the report. Roadstr asks once, in plain words, before it transmits or bridges anything; every radio feature is off until you turn it on, and the Bluetooth permission is only requested when you pair a radio. A one-time key (never stored) can sign the compatible copy so it is not linked to your account — that hides who, not where or when. See [the interoperability specification](docs/interoperability/MESHCORE_NOSTR.md).
+- **Map on the watch is opt-in and pull-only.** Off by default (*Settings → Watch*). When turned on, `WatchMapProvider` (`app.roadstr.watchmap`) answers only `dev.spellboundfit` and only during an active trip, returning lines and a position in whole metres around an anchor whose coordinates stay on the phone. Surrounding streets along the route ahead are fetched from the same Overpass servers Roadstr already uses (one request for a long stretch, rotated and backed off on errors); with the offline-only setting nothing is requested and the watch receives the route alone. Note that Android checks the caller's package name rather than who signed it. See [docs/WATCH_MAP.md](docs/WATCH_MAP.md).
 
 ---
 
@@ -409,7 +412,7 @@ Roadstr is fully localised in 27 languages covering all EU official languages pl
 
 Translations live in `lib/l10n/app_<locale>.arb` and feed both the Dart classes and the Android string resources (see [Building](#building) for the commands). A test fails if any language lacks a key of the English template or changes its placeholders. Texts that exist only in the Kotlin app (the start-up screens, the bunker login) live in `tools/kotlin_rewrite/native_recovery_translations.dart`.
 
-The voice-search texts exist in all 27 languages (`tools/kotlin_rewrite/native_speech_translations.json`). The newest texts of the other features — the interoperability and MeshCore settings, Explore, Journey, the performance profile and the latest public-transport additions — exist in English and Italian; the other 25 languages show the English text until they are translated. No language has had a full native-speaker review.
+The voice-search texts exist in all 27 languages (`tools/kotlin_rewrite/native_speech_translations.json`). The newest texts of the other features — the interoperability and MeshCore settings, Explore, Journey, Watch, the performance profile and the latest public-transport additions — exist in English and Italian; the other 25 languages show the English text until they are translated. No language has had a full native-speaker review.
 
 ---
 
