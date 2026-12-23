@@ -68,6 +68,10 @@
         android:fullBackupContent="false"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config">
+        <!-- `flutter build` refuses a project without it; the Dart that ships is only the data reader. -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
         <!-- The app. On the first start after an update from the Flutter version it imports that
              version's data before it shows the map. -->
         <activity

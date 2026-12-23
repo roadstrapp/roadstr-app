@@ -65,6 +65,8 @@ void main() {
     expect(launcher.group(0), isNot(contains('android:enabled')));
     expect(RegExp(r'android.intent.action.MAIN').allMatches(xml), hasLength(1));
     expect(xml, isNot(contains('MainActivity')));
+    // `flutter build apk` (release script, F-Droid) stops without it.
+    expect(xml, matches(RegExp(r'<meta-data\s+android:name="flutterEmbedding"\s+android:value="2"')));
     expect(canary, isNotNull);
     expect(canary!.group(0), contains('android:exported="false"'));
     expect(canary.group(0), contains('android:excludeFromRecents="true"'));

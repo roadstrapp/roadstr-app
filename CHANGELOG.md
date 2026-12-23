@@ -4,6 +4,8 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-23
+
 ### Security
 
 - **The watch map goes only to the real SpellboundFit.** Roadstr checks the certificate that signed it, not only its name.
