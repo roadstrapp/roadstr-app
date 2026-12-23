@@ -40,7 +40,7 @@ requirement.
 | Rust crates compiled into that engine (`jni`, `android_logger`, `log`, `once_cell`, `thiserror`, `regex` and their dependencies) | MIT and/or Apache-2.0 |
 | LLVM libc++ (`libc++_shared.so`, from the Android NDK) | Apache-2.0 with LLVM exception |
 | AndroidX / Jetpack Compose | Apache-2.0 |
-| Flutter and its plugins (production app) | BSD-3-Clause and the licences listed by `flutter pub deps` |
+| Flutter and the plugins that read the 0.5.x data | BSD-3-Clause and the licences listed by `flutter pub deps` |
 
 ## Downloaded on request, not shipped in the APK
 
@@ -53,8 +53,8 @@ Nothing the user says is sent anywhere: recognition runs on the phone. See
 
 ## Optional build variant: in-app browser
 
-Only the variant built with `native-android/gradlew-geckoview` contains these; the default build and
-the Flutter app do not.
+Only the variant built with `native-android/gradlew-geckoview` contains these; the default build
+does not.
 
 | Component | Where | Licence |
 |---|---|---|
@@ -88,5 +88,5 @@ own work, MIT.
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) voice model | Apache-2.0 |
 | Piper voice "Thorsten-Voice" (German), see [Thorsten-Voice](https://www.thorsten-voice.de/) | MIT |
 
-The Flutter and the native Kotlin builds share this list; the complete,
+The app and the road-test build share this list; the complete,
 machine-readable inventory of each build is generated from its dependency lock.

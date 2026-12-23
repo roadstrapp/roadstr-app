@@ -52,7 +52,7 @@ void main() {
 
   test('native OSM parser preserves Flutter bounds and contextual fields', () {
     final dart =
-        File('lib/services/poi_search_service.dart').readAsStringSync();
+        File('archive/flutter/lib/services/poi_search_service.dart').readAsStringSync();
     final kotlin = parser.readAsStringSync();
 
     for (final value in <String>[

@@ -8,7 +8,7 @@ import kotlin.math.sin
 /**
  * Roadstr's small-distance WGS84 geometry contract.
  *
- * This mirrors lib/utils/geo.dart: equirectangular metres for local distance
+ * This mirrors archive/flutter/lib/utils/geo.dart: equirectangular metres for local distance
  * and projections, and a great-circle initial bearing. It intentionally does
  * not introduce a different geodesy library during the parity phase.
  */

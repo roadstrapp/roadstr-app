@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:roadstr/services/nav_phrases.dart';
+import 'nav_phrases.dart';
 
 const outputPath =
     'android/app/src/main/kotlin/app/roadstr/core/navigation/NavigationPhrases.kt';

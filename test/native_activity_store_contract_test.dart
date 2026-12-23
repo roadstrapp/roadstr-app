@@ -17,10 +17,10 @@ void main() {
   );
 
   test('native activity persistence preserves Flutter dynamic shapes', () {
-    final service = File('lib/services/activity_notification_service.dart')
+    final service = File('archive/flutter/lib/services/activity_notification_service.dart')
         .readAsStringSync();
     final relay =
-        File('lib/services/nostr_relay_service.dart').readAsStringSync();
+        File('archive/flutter/lib/services/nostr_relay_service.dart').readAsStringSync();
     final native = store.readAsStringSync();
 
     expect(service, contains('static const _maxEntries = 100'));
@@ -82,7 +82,7 @@ void main() {
       'NativeRoadstrShell.kt',
     ).readAsStringSync();
     final activity = File(
-      'android/app/src/main/kotlin/app/roadstr/MainActivity.kt',
+      'android/app/src/main/kotlin/app/roadstr/startup/NativeAppActivity.kt',
     ).readAsStringSync();
 
     expect(shell, isNot(contains('FileNativeActivityStore')));

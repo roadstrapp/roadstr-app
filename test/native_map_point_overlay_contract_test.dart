@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final flutterMap = File('lib/screens/maplibre_map_screen.dart');
-  final flutterMarkers = File('lib/widgets/map/map_markers.dart');
-  final flutterRoadEvents = File('lib/models/road_event.dart');
+  final flutterMap = File('archive/flutter/lib/screens/maplibre_map_screen.dart');
+  final flutterMarkers = File('archive/flutter/lib/widgets/map/map_markers.dart');
+  final flutterRoadEvents = File('archive/flutter/lib/models/road_event.dart');
   final session = File(
     'android/app/src/main/kotlin/app/roadstr/feature/map/'
     'NativeMapPointOverlaySession.kt',

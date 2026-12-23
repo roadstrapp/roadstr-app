@@ -11,7 +11,7 @@ void main() {
     'android/app/src/main/kotlin/app/roadstr/feature/home/'
     'NativeRoadstrShell.kt',
   );
-  final flutterMap = File('lib/screens/maplibre_map_screen.dart');
+  final flutterMap = File('archive/flutter/lib/screens/maplibre_map_screen.dart');
 
   test('native session preserves Flutter route-progress decisions', () {
     final kotlin = session.readAsStringSync();

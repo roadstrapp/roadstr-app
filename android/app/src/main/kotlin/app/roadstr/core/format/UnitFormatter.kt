@@ -5,7 +5,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * Pure formatting counterpart of lib/utils/units.dart.
+ * Pure formatting counterpart of archive/flutter/lib/utils/units.dart.
  *
  * The caller supplies the persisted unit preference. Keeping storage outside
  * this class makes the parity logic deterministic and usable from tests,

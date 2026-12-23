@@ -40,11 +40,11 @@ void main() {
   test('native search presentation keeps Flutter catalogue and work bounds',
       () {
     final dartPanel =
-        File('lib/widgets/search/search_panel.dart').readAsStringSync();
+        File('archive/flutter/lib/widgets/search/search_panel.dart').readAsStringSync();
     final dartPoi =
-        File('lib/services/poi_search_service.dart').readAsStringSync();
+        File('archive/flutter/lib/services/poi_search_service.dart').readAsStringSync();
     final dartFavorite =
-        File('lib/models/favorite_place.dart').readAsStringSync();
+        File('archive/flutter/lib/models/favorite_place.dart').readAsStringSync();
     final kotlin = presentation.readAsStringSync();
 
     for (final value in <String>[

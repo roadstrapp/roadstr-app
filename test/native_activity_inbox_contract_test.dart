@@ -49,12 +49,12 @@ void main() {
 
   test('native protocol preserves Flutter inbox and cursor contracts', () {
     final model =
-        File('lib/models/activity_notification.dart').readAsStringSync();
+        File('archive/flutter/lib/models/activity_notification.dart').readAsStringSync();
     final service = File(
-      'lib/services/activity_notification_service.dart',
+      'archive/flutter/lib/services/activity_notification_service.dart',
     ).readAsStringSync();
     final relay =
-        File('lib/services/nostr_relay_service.dart').readAsStringSync();
+        File('archive/flutter/lib/services/nostr_relay_service.dart').readAsStringSync();
     final native = presentation.readAsStringSync();
 
     expect(model,

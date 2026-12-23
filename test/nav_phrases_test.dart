@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:roadstr/services/nav_phrases.dart';
+import '../tools/kotlin_rewrite/nav_phrases.dart';
 
 void main() {
   final keys = navPhrases['en']!.keys.toList();

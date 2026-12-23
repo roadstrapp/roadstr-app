@@ -24,36 +24,15 @@
 -keep class kotlinx.coroutines.** { *; }
 -dontwarn kotlinx.coroutines.**
 
-# Hive (uses reflection for Box/TypeAdapter)
--keep class com.hivedb.** { *; }
--keep @com.hivedb.hive.annotations.HiveType class * { *; }
-
-# Flutter plugins that use JNI / reflection
--keep class com.baseflow.geolocator.** { *; }
--keep class dev.fluttercommunity.plus.sensors.** { *; }
--keep class com.dexterous.flutterlocalnotifications.** { *; }
+# The plugin the reader of the old app's data uses for the encrypted store
 -keep class com.it_nomads.fluttersecurestorage.** { *; }
 
-# ── ONNX Runtime (flutter_onnxruntime) ───────────────────────────────────────
-# R8 full-mode strips JNI-bound classes by default.  The plugin's Kotlin wrapper
-# (com.masicai.flutteronnxruntime) calls into the ONNX Runtime Java API
-# (ai.onnxruntime.*) which in turn loads the native libonnxruntime.so via JNI.
-# Both layers must be kept or createSession() crashes in release builds.
--keep class com.masicai.flutteronnxruntime.** { *; }
+# ── ONNX Runtime ─────────────────────────────────────────────────────────────
+# R8 full-mode strips JNI-bound classes by default. The Java API (ai.onnxruntime.*)
+# is called back from libonnxruntime.so and must be kept, or createSession()
+# crashes in release builds.
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
-
-# ── just_audio (ExoPlayer / Media3 backend) ──────────────────────────────────
--keep class com.ryanheise.just_audio.** { *; }
--dontwarn com.ryanheise.just_audio.**
--keep class com.google.android.exoplayer2.** { *; }
--dontwarn com.google.android.exoplayer2.**
--keep class androidx.media3.** { *; }
--dontwarn androidx.media3.**
-
-# Amber / Nostr signer
--keep class rustlib.** { *; }
--dontwarn rustlib.**
 
 # Keep all classes that are serialised/deserialised from/to JSON
 -keepattributes Signature

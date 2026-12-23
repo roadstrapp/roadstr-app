@@ -1,0 +1,110 @@
+name: roadstr
+description: Roadstr — Decentralised navigation with Nostr road events and Lightning zaps
+version: 1.6.0+2073
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: '>=3.10.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_map: ^8.3.0
+  latlong2: ^0.10.1
+  geolocator: ^14.0.3
+  hive_flutter: ^1.1.0
+  hive: ^2.2.3
+  intl: ^0.20.2
+  provider: ^6.1.5+1
+  http: ^1.6.0
+  wakelock_plus: ^1.6.1
+  flutter_secure_storage: ^10.3.1
+  nostr_tools: ^1.0.9
+  url_launcher: ^6.3.1
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.13.0
+  amberflutter: ^0.0.9
+  flutter_local_notifications: ^22.0.1
+  sensors_plus: ^7.1.0
+  # 1.8.5 is the first release with AGP 9 Built-in Kotlin support. Keep this
+  # narrow until the 1.9 runtime upgrade is audited against Roadstr's models.
+  flutter_onnxruntime: 1.8.5
+  just_audio: ^0.10.6
+  audio_session: ^0.2.4
+  path_provider: ^2.1.6
+  package_info_plus: ^10.2.1
+  ffi: ^2.1.0
+  archive: ^4.0.0
+  flutter_svg: ^2.3.0
+  # kepler 1.0.3 (NIP-44 secp256k1) still constrains PointyCastle to 3.x.
+  pointycastle: ^3.9.1
+  crypto: ^3.0.2
+  bech32: ^0.2.2
+  kepler: ^1.0.3
+  # Pinned to the 12.x beta line specifically because it's the first release
+  # whose own pubspec declares win32 ^6.3.0 — matching what wakelock_plus
+  # requires. Earlier (stable) file_picker versions declare win32 ^5.9.0:
+  # that mismatch doesn't just fail dependency resolution, it breaks the
+  # Android build outright, because Dart's kernel compiler type-checks
+  # file_picker's Windows-platform source file as part of the whole package
+  # graph even when building for Android — so forcing win32 to 6.x via a
+  # dependency_override (tried first) left that file compiled against an API
+  # it wasn't written for, and the build failed with missing win32 members.
+  # Using a file_picker version that targets win32 6.x natively avoids the
+  # mismatch entirely. Fine to ship: Roadstr is Android-only, so file_picker's
+  # Windows code path never actually runs regardless of its version.
+  file_picker: ^12.0.0-beta.7
+  # nostr_tools 1.0.9 still constrains web_socket_channel to the 2.x API.
+  web_socket_channel: ^2.4.0
+  screen_brightness: ^2.1.11
+  maplibre: ^0.3.6
+
+# Roadstr uses a vendored geolocator_android with Google Play Services removed
+# — see third_party/geolocator_android/ROADSTR_FORK.md. The app reads location
+# through Android's own LocationManager on every path, so the proprietary
+# library upstream links was dead weight in the APK.
+dependency_overrides:
+  # Upstream 0.0.9 predates AGP 9 and applies KGP twice. This fork keeps its
+  # API/source unchanged and only makes the Gradle plugin Built-in-Kotlin aware.
+  amberflutter:
+    path: third_party/amberflutter
+  geolocator_android:
+    path: third_party/geolocator_android
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  hive_test: ^1.0.1
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  # Source image — must be at least 1024×1024 px (RGBA PNG recommended).
+  # flutter_launcher_icons will down-scale it to every required resolution.
+  image_path: "assets/icons/app_icon.png"
+
+  android: true          # generates mipmap-* drawables
+  ios: false             # iOS not targeted yet — add later if needed
+  min_sdk_android: 21    # match app's minSdkVersion
+
+  # Adaptive icon config (Android 8.0+, API 26+).
+  # The foreground is the full image; a white background ensures the icon
+  # looks good on any launcher colour. Adjust padding to taste.
+  adaptive_icon_foreground: "assets/icons/app_icon.png"
+  adaptive_icon_background: "#FFFFFF"
+
+flutter:
+  uses-material-design: true
+  generate: true
+
+  assets:
+    - assets/icons/
+    - assets/icons/road_events/
+    - assets/cursors/
+    - assets/cursors/ostrich_run/
+    - assets/cursors/ostrich_idle/
+    - assets/espeak-ng-data.tar.gz
+    - assets/kokoro_phrases/

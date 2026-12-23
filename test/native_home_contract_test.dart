@@ -38,12 +38,12 @@ void main() {
   });
 
   test('native visibility and bounds preserve both Flutter map oracles', () {
-    final raster = File('lib/screens/map_screen.dart').readAsStringSync();
+    final raster = File('archive/flutter/lib/screens/map_screen.dart').readAsStringSync();
     final mapLibre =
-        File('lib/screens/maplibre_map_screen.dart').readAsStringSync();
+        File('archive/flutter/lib/screens/maplibre_map_screen.dart').readAsStringSync();
     final dashboard =
-        File('lib/widgets/home/home_dashboard.dart').readAsStringSync();
-    final bottomBar = File('lib/widgets/map/map_chrome.dart').readAsStringSync();
+        File('archive/flutter/lib/widgets/home/home_dashboard.dart').readAsStringSync();
+    final bottomBar = File('archive/flutter/lib/widgets/map/map_chrome.dart').readAsStringSync();
     final native = presentation.readAsStringSync();
 
     for (final source in [raster, mapLibre]) {

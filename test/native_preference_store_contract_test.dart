@@ -17,7 +17,7 @@ void main() {
   );
 
   test('native secret alias promotion matches Flutter precedence', () {
-    final flutter = File('lib/screens/settings_screen.dart').readAsStringSync();
+    final flutter = File('archive/flutter/lib/screens/settings_screen.dart').readAsStringSync();
     final native = snapshotStore.readAsStringSync();
 
     for (final oracle in [
@@ -107,7 +107,7 @@ void main() {
   test('native preference ownership remains dormant before cutover', () {
     final shellSource = shell.readAsStringSync();
     final activitySource = File(
-      'android/app/src/main/kotlin/app/roadstr/MainActivity.kt',
+      'android/app/src/main/kotlin/app/roadstr/startup/NativeAppActivity.kt',
     ).readAsStringSync();
 
     expect(shellSource, isNot(contains('FileNativePreferenceStore')));

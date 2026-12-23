@@ -28,9 +28,8 @@ object LegacyMigrationChannelContract {
  * Isolated Android transport for the temporary Dart migration reader.
  *
  * It deliberately disables generated plugin registration and installs only
- * path_provider plus flutter_secure_storage. It is not connected to
- * MainActivity or application startup; [createLegacyHeadlessSnapshotReader]
- * is the future integration boundary after signed-install tests are green.
+ * path_provider plus flutter_secure_storage. The
+ * import of the first start reaches it through [createLegacyHeadlessSnapshotReader].
  */
 class FlutterLegacyEnvelopeTransport(
     context: Context,

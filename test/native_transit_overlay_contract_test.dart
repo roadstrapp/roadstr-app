@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final flutterMap = File('lib/screens/maplibre_map_screen.dart');
-  final flutterModes = File('lib/models/transit_mode.dart');
-  final flutterItinerary = File('lib/models/transit_itinerary.dart');
-  final flutterService = File('lib/services/transit_service.dart');
-  final flutterPolyline = File('lib/utils/polyline.dart');
+  final flutterMap = File('archive/flutter/lib/screens/maplibre_map_screen.dart');
+  final flutterModes = File('archive/flutter/lib/models/transit_mode.dart');
+  final flutterItinerary = File('archive/flutter/lib/models/transit_itinerary.dart');
+  final flutterService = File('archive/flutter/lib/services/transit_service.dart');
+  final flutterPolyline = File('archive/flutter/lib/utils/polyline.dart');
   final fixture = File('test/fixtures/transit_plan_berlin.json');
   final protocol = File(
     'android/app/src/main/kotlin/app/roadstr/core/network/'

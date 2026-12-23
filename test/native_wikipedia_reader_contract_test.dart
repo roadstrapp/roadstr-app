@@ -40,7 +40,7 @@ void main() {
 
   test('native URI policy mirrors the Flutter Wikipedia article boundary', () {
     final flutter = File(
-      'lib/screens/wikipedia_webview_screen.dart',
+      'archive/flutter/lib/screens/wikipedia_webview_screen.dart',
     ).readAsStringSync();
     final kotlin = presentation.readAsStringSync();
 

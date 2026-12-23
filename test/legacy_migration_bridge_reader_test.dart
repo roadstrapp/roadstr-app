@@ -1,9 +1,10 @@
+// ignore_for_file: avoid_relative_lib_imports
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:roadstr/services/kokoro/kokoro_voices.dart';
-import 'package:roadstr/services/piper/piper_voices.dart';
+import '../archive/flutter/lib/services/kokoro/kokoro_voices.dart';
+import '../archive/flutter/lib/services/piper/piper_voices.dart';
 
 import 'package:roadstr/migration/legacy_migration_bridge_reader.dart';
 import 'package:roadstr/migration/legacy_secure_storage_source.dart';

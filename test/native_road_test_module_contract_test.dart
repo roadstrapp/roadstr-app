@@ -199,12 +199,12 @@ void main() {
     expect(shellSource, contains('cameraSession.recenter'));
   });
 
-  test('ordinary Roadstr launcher remains unchanged', () {
+  test('the launcher of the app does not name the road-test one', () {
     final ordinary = File(
       'android/app/src/main/AndroidManifest.xml',
     ).readAsStringSync();
     final launcher = RegExp(
-      r'<activity\s+android:name="\.MainActivity"[\s\S]*?</activity>',
+      r'<activity\s+android:name="\.startup\.NativeAppActivity"[\s\S]*?</activity>',
     ).firstMatch(ordinary);
 
     expect(launcher, isNotNull);

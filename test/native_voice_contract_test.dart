@@ -1,10 +1,11 @@
+// ignore_for_file: avoid_relative_lib_imports
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roadstr/migration/legacy_storage_contract.dart';
-import 'package:roadstr/services/kokoro/kokoro_voices.dart';
-import 'package:roadstr/services/piper/piper_voices.dart';
-import 'package:roadstr/services/voice_engine_languages.dart';
+import '../archive/flutter/lib/services/kokoro/kokoro_voices.dart';
+import '../archive/flutter/lib/services/piper/piper_voices.dart';
+import '../archive/flutter/lib/services/voice_engine_languages.dart';
 
 void main() {
   final catalog = File(

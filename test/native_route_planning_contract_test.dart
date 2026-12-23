@@ -44,7 +44,7 @@ void main() {
   test('native presenter locks the Flutter route-choice vocabulary and bounds',
       () {
     final flutter =
-        File('lib/widgets/route/route_panels.dart').readAsStringSync();
+        File('archive/flutter/lib/widgets/route/route_panels.dart').readAsStringSync();
     final native = presentation.readAsStringSync();
 
     expect(flutter, contains('class RoutePlannerBar'));

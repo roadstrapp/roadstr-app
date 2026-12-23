@@ -94,7 +94,7 @@ void main() {
 
   test('native startup gate preserves the versioned Flutter disclosure oracle',
       () {
-    final flutter = File('lib/main.dart').readAsStringSync();
+    final flutter = File('archive/flutter/lib/main.dart').readAsStringSync();
     final native = presentation.readAsStringSync();
 
     expect(

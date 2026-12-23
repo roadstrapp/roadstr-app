@@ -41,10 +41,10 @@ void main() {
   });
 
   test('native protocol preserves Flutter favorite and parking contracts', () {
-    final model = File('lib/models/favorite_place.dart').readAsStringSync();
+    final model = File('archive/flutter/lib/models/favorite_place.dart').readAsStringSync();
     final settings =
-        File('lib/screens/settings_screen.dart').readAsStringSync();
-    final map = File('lib/screens/maplibre_map_screen.dart').readAsStringSync();
+        File('archive/flutter/lib/screens/settings_screen.dart').readAsStringSync();
+    final map = File('archive/flutter/lib/screens/maplibre_map_screen.dart').readAsStringSync();
     final kotlin = presentation.readAsStringSync();
 
     expect(model, contains('static const maxLabelChars = 200'));

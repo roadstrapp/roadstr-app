@@ -56,11 +56,11 @@ void main() {
 
   test('native HUD presentation preserves Flutter maneuver and summary rules',
       () {
-    final dartHud = File('lib/widgets/nav/nav_hud.dart').readAsStringSync();
+    final dartHud = File('archive/flutter/lib/widgets/nav/nav_hud.dart').readAsStringSync();
     final dartManeuver =
-        File('lib/widgets/nav/maneuver_symbol.dart').readAsStringSync();
+        File('archive/flutter/lib/widgets/nav/maneuver_symbol.dart').readAsStringSync();
     final dartSpeedometer =
-        File('lib/widgets/speedometer_widget.dart').readAsStringSync();
+        File('archive/flutter/lib/widgets/speedometer_widget.dart').readAsStringSync();
     final kotlin = presentation.readAsStringSync();
 
     expect(dartHud, contains('step.distanceM > 2000'));

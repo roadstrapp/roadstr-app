@@ -1,12 +1,15 @@
 # GPS on de-Googled devices (GrapheneOS, /e/OS, LineageOS w/o gapps) — READ BEFORE TOUCHING LOCATION CODE
 
+> This is about the Flutter app of 0.5.x, now in `archive/flutter`. The Kotlin app reads `LocationManager` directly
+> (`service/location/AndroidLocationManagerSource.kt`) and must keep doing so.
+
 ## The rule
 
 **`AndroidSettings.forceLocationManager` MUST stay `true` everywhere the app asks
 Android for a position.** Removing it silently breaks GPS for every user without
 Google Play Services.
 
-Currently set in `lib/services/gps_service.dart`:
+Currently set in `archive/flutter/lib/services/gps_service.dart`:
 - `_locationSettings` (the continuous position stream) → `forceLocationManager: true`
 - `refresh()` one-shot `getCurrentPosition(...)` → `AndroidSettings(forceLocationManager: true)`
 - `lastKnown()` `getLastKnownPosition(forceAndroidLocationManager: true)`

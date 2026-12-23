@@ -18,9 +18,9 @@ void main() {
 
   test('native queue preserves the exact Flutter Hive and FIFO contracts', () {
     final queue =
-        File('lib/services/nostr_pending_report_queue.dart').readAsStringSync();
+        File('archive/flutter/lib/services/nostr_pending_report_queue.dart').readAsStringSync();
     final relay =
-        File('lib/services/nostr_relay_service.dart').readAsStringSync();
+        File('archive/flutter/lib/services/nostr_relay_service.dart').readAsStringSync();
     final native = store.readAsStringSync();
 
     expect(queue, contains('Exact Hive-facing representation'));
@@ -76,7 +76,7 @@ void main() {
       'NativeRoadstrShell.kt',
     ).readAsStringSync();
     final activity = File(
-      'android/app/src/main/kotlin/app/roadstr/MainActivity.kt',
+      'android/app/src/main/kotlin/app/roadstr/startup/NativeAppActivity.kt',
     ).readAsStringSync();
 
     expect(shell, isNot(contains('FileNativePendingReportStore')));

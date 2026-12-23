@@ -6,24 +6,6 @@ import org.junit.Test
 
 class NativeNavigationFixDispatcherTest {
     @Test
-    fun `fix encoding preserves the complete normalized payload`() {
-        val fix = fix(headingDegrees = null)
-
-        assertEquals(
-            linkedMapOf<String, Any?>(
-                "latitude" to 45.0,
-                "longitude" to 9.0,
-                "speedKmh" to 36.0,
-                "accuracy" to 4.5,
-                "heading" to null,
-                "altitude" to 120.0,
-                "timestampMillis" to 1_700_000_000_000L,
-            ),
-            NativeNavigationFixEvent.encode(fix),
-        )
-    }
-
-    @Test
     fun `dispatcher isolates listeners and cancellation`() {
         val first = mutableListOf<NativeLocationFix>()
         val second = mutableListOf<NativeLocationFix>()

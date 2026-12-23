@@ -17,9 +17,9 @@ void main() {
   );
 
   test('native saved-place import preserves Flutter Hive shapes', () {
-    final model = File('lib/models/favorite_place.dart').readAsStringSync();
+    final model = File('archive/flutter/lib/models/favorite_place.dart').readAsStringSync();
     final mapLibre =
-        File('lib/screens/maplibre_map_screen.dart').readAsStringSync();
+        File('archive/flutter/lib/screens/maplibre_map_screen.dart').readAsStringSync();
     final native = store.readAsStringSync();
 
     expect(model, contains("stored in Hive under key\n/// 'favorites'"));
@@ -79,7 +79,7 @@ void main() {
       'NativeRoadstrShell.kt',
     ).readAsStringSync();
     final activity = File(
-      'android/app/src/main/kotlin/app/roadstr/MainActivity.kt',
+      'android/app/src/main/kotlin/app/roadstr/startup/NativeAppActivity.kt',
     ).readAsStringSync();
 
     expect(shell, isNot(contains('FileNativeSavedPlacesStore')));

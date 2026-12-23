@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  final flutterMap = File('lib/screens/maplibre_map_screen.dart');
+  final flutterMap = File('archive/flutter/lib/screens/maplibre_map_screen.dart');
   final session = File(
     'android/app/src/main/kotlin/app/roadstr/feature/map/'
     'NativeMapCameraSession.kt',

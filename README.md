@@ -190,20 +190,19 @@ android/app/src/main/kotlin/app/roadstr/   # the app (Kotlin, Jetpack Compose)
 └── startup/       # the launcher activity, the one-time profile import, the guidance runtime holder, WatchMapProvider
 android/app/src/test/                      # JVM tests of all of the above (about 1,400 cases)
 native-android/                            # the road-test app (same shell, own stores) and the optional GeckoView variant
-lib/                                       # the Flutter code of 0.5.x, kept on this branch (see below)
+lib/                                       # the reader of the 0.5.x data (Dart) and the translations (ARB)
 test/                                      # Dart contract tests that pin the generated resources, the build and the docs
 tools/kotlin_rewrite/                      # generators for the Android string resources and test fixtures, release audit
 tools/interop/                             # independent generator of the road-report test vectors (stdlib-only Python)
 docs/                                      # plans, decisions, risks, watch-map protocol (WATCH_MAP.md) and rewrite notes
+archive/                                   # the Flutter app of 0.5.x, not built (see archive/README.md)
 docs/interoperability/                     # the road-report / MeshCore specification and its golden test vectors
 ```
 
-**Why GitHub shows roughly half Dart and half Kotlin.** GitHub's language bar counts the bytes of every tracked source file
-by language; it does not know which code ships. Since 0.6.0 the app is Kotlin, but the repository still holds the whole Flutter
-app (`lib/`, about 1.9 MB) because the old code is what reads the previous version's data on the first start, and it shares the
-translation files; on top of that come about 1.5 MB of generated Dart localisation classes, the Dart test suite and the Dart tools
-that generate the Android resources and test fixtures. The Kotlin share is the app itself (about 3 MB) plus its tests (about 1.3
-MB). Moving the Flutter app out of `main` would flip the bar; it stays for now because the update from 0.5.x needs it.
+**What is still Dart.** The app is Kotlin. The Flutter app of 0.5.x is kept for reference in [`archive/flutter`](archive/README.md)
+and is not part of any build; `.gitattributes` leaves it out of GitHub's language bar. The Dart that remains is the reader of the
+0.5.x data (`lib/migration`, about 40 KB, run once on the first start after that update), the contract tests and the generators of
+the Android string resources.
 
 ---
 
@@ -238,14 +237,11 @@ engine that reads the old app's data once.
 git clone https://github.com/roadstrapp/roadstr-app.git
 cd roadstr-app
 flutter pub get
-flutter gen-l10n                 # the ARB files are the source of every translation
 
-flutter build apk --release      # debug: flutter run
+flutter build apk --release
 # or, only the Kotlin side and one ABI:
 cd android && ./gradlew :app:assembleRelease -Ptarget-platform=android-arm64
 ```
-
-The Kotlin launcher is the default. `-Pnative_launcher=false` builds the old Flutter launcher instead, to compare the two.
 
 A signed release uses `android/key.properties` (copy `android/key.properties.template` and fill in the keystore); it is never
 committed. `./build_release.sh` builds the four APKs (universal, arm64-v8a, armeabi-v7a, x86_64), checks package, version,
@@ -260,10 +256,9 @@ tools/kotlin_rewrite/audit_android_release.sh --source-only
 python3 -I tools/interop/gen_road_event_vectors.py | cmp - docs/interoperability/vectors/road-events-v1.json   # road-event vectors are current
 ```
 
-After editing a translation, regenerate both the Dart classes and the Android resources:
+After editing a translation (`lib/l10n/*.arb`), regenerate the Android resources:
 
 ```bash
-flutter gen-l10n
 for g in tools/kotlin_rewrite/generate_android_*_strings.dart; do dart run "$g"; done
 ```
 
@@ -392,7 +387,7 @@ The plan, the audit and every decision taken are in [docs/world-discovery/](docs
 - **GPS coordinates are read locally but are sent to third-party services as part of normal operation**: the routing provider (origin/destination), the FOSSGIS Valhalla server (the position during navigation, for the live speed limit, and, when a recalculated route would start with a U-turn, to tell whether the road is a motorway), Overpass (periodic position pings during navigation, for live speed limits, speed cameras, traffic lights, pedestrian crossings, speed bumps, restricted zones and POI search; also the fallback for the motorway check), and Open-Meteo (for the weather row). None of these requests carry an account or persistent identifier — but if your threat model requires hiding your IP-linked location from those services, use a VPN (the onboarding flow suggests one). Saved favourites and the parking spot never leave the device unless you explicitly export or sync them.
 - **Public-transport services see what you ask them.** A journey, a stop search, a departure board or a live check sends the query, the coordinates and the travel time to Transitous, or to Entur inside Norway, and those servers also see your IP address. **A normal place search also asks Transitous for matching transit stops**, sending the words you searched and the position the search is biased towards, so that stops can be listed with the other results. The onboarding screen and every itinerary panel say so.
 - **Journey stays on your phone unless you ask otherwise.** Tracking and Journey sync are two separate switches, both off by default. Sync publishes encrypted shards (NIP-44, to your own key) that reveal your public key, the time and the approximate size, not routes or places; relays may keep them after you delete your local history. See [docs/journey-nostr.md](docs/journey-nostr.md).
-- **Offline voice search sends no audio anywhere.** Speech is recognised on the phone by an embedded engine. The network requests are the model download, once, from `huggingface.co` (which sees your IP address, nothing you say), and the street names of your area, from Overpass, once a month per area: the request names the centre of a cell about 5 km across, never your position and never your words. The microphone permission is asked for the first time you use it and the microphone is open only while the listening card is shown. Without the model, the microphone button hands over to your phone's own recogniser, which is whatever your phone's vendor provides. See [docs/offline-voice-search.md](docs/offline-voice-search.md).
+- **Offline voice search sends no audio anywhere.** Speech is recognised on the phone by an embedded engine. The network requests are the model download, once, from `huggingface.co` (which sees your IP address, nothing you say), and the street names of your area, from Overpass, once a month per area: the request names the centre of a cell about 5 km across, never your position and never your words. The street names are kept encrypted on the phone, under file names that do not tell the area. The microphone permission is asked for the first time you use it and the microphone is open only while the listening card is shown. Without the model, the microphone button hands over to your phone's own recogniser, which is whatever your phone's vendor provides. See [docs/offline-voice-search.md](docs/offline-voice-search.md).
 - **Zapping contacts the reporter's Lightning server — only when you zap.** A Lightning address in a Nostr profile names a server chosen by the reporter, and zapping means asking it for an invoice, so it sees your IP address and the time. Roadstr does not do this just because you opened a report: the zap total of someone else's report is not looked up (checking it needs the same server), so it starts at zero and grows with what you zap. The total of your own reports is looked up, from your own server. Use a VPN or Tor if you do not want a reporter's server to see your address when you zap.
 - **Road events are pseudonymous** — published under the user's Nostr public key with no additional personal metadata, and every event received from a relay is signature-verified before being trusted (relays cannot forge reports under someone else's identity).
 - **Favourites sync is end-to-end encrypted** (NIP-44) to the user's own key — relays storing the synced snapshot see only ciphertext.
@@ -400,7 +395,7 @@ The plan, the audit and every decision taken are in [docs/world-discovery/](docs
 - **Web results are opt-in.** Off by default, with no instance built in. When you switch them on, the instance you chose receives your search words, the name of your town for "near me" searches, your language and the safe-search level, and the search engines it uses may see them too. Names found in the results may then be looked up on OpenStreetMap (a name and a town, at most three per search). The optional in-app browser runs pages in a private session, stores nothing after it closes, and asks for no permission on a page's behalf. To run your own instance, see [docs/world-discovery/SELF_HOSTING.md](docs/world-discovery/SELF_HOSTING.md).
 - **Road reports are public and linkable** — publishing a report sends its exact coordinates, timestamp, content and Nostr public key to public relays. This is pseudonymous, not anonymous, and relay retention cannot be guaranteed.
 - **The optional MeshCore radio is public too, and not anonymous.** Anything sent over it can be read by anyone in radio range, with or without internet: position, time and the public key that signed the report. Roadstr asks once, in plain words, before it transmits or bridges anything; every radio feature is off until you turn it on, and the Bluetooth permission is only requested when you pair a radio. A one-time key (never stored) can sign the compatible copy so it is not linked to your account — that hides who, not where or when. See [the interoperability specification](docs/interoperability/MESHCORE_NOSTR.md).
-- **Map on the watch is opt-in and pull-only.** Off by default (*Settings → Watch*). When turned on, `WatchMapProvider` (`app.roadstr.watchmap`) answers only `dev.spellboundfit` and only during an active trip, returning lines and a position in whole metres around an anchor whose coordinates stay on the phone. Surrounding streets along the route ahead are fetched from the same Overpass servers Roadstr already uses (one request for a long stretch, rotated and backed off on errors); with the offline-only setting nothing is requested and the watch receives the route alone. Note that Android checks the caller's package name rather than who signed it. See [docs/WATCH_MAP.md](docs/WATCH_MAP.md).
+- **Map on the watch is opt-in and pull-only.** Off by default (*Settings → Watch*). When turned on, `WatchMapProvider` (`app.roadstr.watchmap`) answers only `dev.spellboundfit` signed with its release certificate, and only during an active trip, returning lines and a position in whole metres around an anchor whose coordinates stay on the phone. Surrounding streets along the route ahead are fetched from the same Overpass servers Roadstr already uses (one request for a long stretch, rotated and backed off on errors); with the offline-only setting nothing is requested and the watch receives the route alone. See [docs/WATCH_MAP.md](docs/WATCH_MAP.md).
 
 ---
 
@@ -410,7 +405,7 @@ Roadstr is fully localised in 27 languages covering all EU official languages pl
 
 `bg` `cs` `da` `de` `el` `en` `es` `et` `fi` `fr` `ga` `hr` `hu` `it` `ja` `lt` `lv` `mt` `nl` `pl` `pt` `ro` `ru` `sk` `sl` `sv` `zh`
 
-Translations live in `lib/l10n/app_<locale>.arb` and feed both the Dart classes and the Android string resources (see [Building](#building) for the commands). A test fails if any language lacks a key of the English template or changes its placeholders. Texts that exist only in the Kotlin app (the start-up screens, the bunker login) live in `tools/kotlin_rewrite/native_recovery_translations.dart`.
+Translations live in `lib/l10n/app_<locale>.arb` and feed the Android string resources (see [Building](#building) for the commands). A test fails if any language lacks a key of the English template or changes its placeholders. Texts that exist only in the Kotlin app (the start-up screens, the bunker login) live in `tools/kotlin_rewrite/native_recovery_translations.dart`.
 
 The voice-search texts exist in all 27 languages (`tools/kotlin_rewrite/native_speech_translations.json`). The newest texts of the other features — the interoperability and MeshCore settings, Explore, Journey, Watch, the performance profile and the latest public-transport additions — exist in English and Italian; the other 25 languages show the English text until they are translated. No language has had a full native-speaker review.
 

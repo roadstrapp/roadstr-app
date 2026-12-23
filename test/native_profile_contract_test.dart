@@ -41,7 +41,7 @@ void main() {
 
   test('native projection locks Flutter identity privacy and score behavior',
       () {
-    final flutter = File('lib/screens/profile_screen.dart').readAsStringSync();
+    final flutter = File('archive/flutter/lib/screens/profile_screen.dart').readAsStringSync();
     final native = presentation.readAsStringSync();
 
     expect(flutter, contains('Future.wait(['));

@@ -4,6 +4,22 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+### Security
+
+- **The watch map goes only to the real SpellboundFit.** Roadstr checks the certificate that signed it, not only its name.
+- **The street names of voice search are encrypted on the phone**, file names included. The old plain files are deleted.
+- The profile lookup no longer follows redirects, and the release script no longer puts the keystore password on a command line.
+
+### Fixed
+
+- Favourites sync: after logging in with another account, that account's older backup was refused and could then be overwritten.
+- Accepting a badge while the relays do not answer no longer replaces the badges already on the profile.
+
+### Changed
+
+- The Flutter app of 0.5.x moved to `archive/flutter` and is no longer in the APK, which is about 20 MB smaller. Updating from 0.5.x
+  still imports the old data. The `native_launcher` build option is gone.
+
 ## [1.6.0] — 2026-12-17
 
 ### Added

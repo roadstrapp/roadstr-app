@@ -39,9 +39,9 @@ void main() {
   });
 
   test('native projection preserves Flutter category and report bounds', () {
-    final model = File('lib/models/road_event.dart').readAsStringSync();
+    final model = File('archive/flutter/lib/models/road_event.dart').readAsStringSync();
     final flutter = File(
-      'lib/widgets/sheets/road_event_sheets.dart',
+      'archive/flutter/lib/widgets/sheets/road_event_sheets.dart',
     ).readAsStringSync();
     final kotlin = presentation.readAsStringSync();
 

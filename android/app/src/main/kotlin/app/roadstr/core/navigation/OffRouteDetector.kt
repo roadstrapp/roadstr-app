@@ -1,6 +1,6 @@
 package app.roadstr.core.navigation
 
-/** Stateful trend detector ported from lib/utils/off_route_detector.dart. */
+/** Stateful trend detector ported from archive/flutter/lib/utils/off_route_detector.dart. */
 class OffRouteDetector {
     private var closestMeters: Double? = null
     private var samplesAway: Int = 0

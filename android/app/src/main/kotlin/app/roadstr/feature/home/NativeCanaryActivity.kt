@@ -6,7 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 
-/** Non-exported Compose host; Flutter's MainActivity remains the launcher. */
+/** Non-exported Compose host; the launcher is NativeAppActivity. */
 class NativeCanaryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

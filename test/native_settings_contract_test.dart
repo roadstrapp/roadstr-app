@@ -40,7 +40,7 @@ void main() {
   });
 
   test('native settings lock Flutter keys defaults and choice catalogues', () {
-    final flutter = File('lib/screens/settings_screen.dart').readAsStringSync();
+    final flutter = File('archive/flutter/lib/screens/settings_screen.dart').readAsStringSync();
     final native = presentation.readAsStringSync();
 
     for (final oracle in [

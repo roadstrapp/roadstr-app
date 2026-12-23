@@ -47,8 +47,8 @@ void main() {
 
   test('native presentation keeps Flutter card formatting and work bounds', () {
     final dartCard =
-        File('lib/widgets/transit_itinerary_widget.dart').readAsStringSync();
-    final dartUnits = File('lib/utils/units.dart').readAsStringSync();
+        File('archive/flutter/lib/widgets/transit_itinerary_widget.dart').readAsStringSync();
+    final dartUnits = File('archive/flutter/lib/utils/units.dart').readAsStringSync();
     final kotlin = presentation.readAsStringSync();
 
     expect(dartCard, contains("hours > 0 ? '\${hours}h \${minutes}m'"));

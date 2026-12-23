@@ -68,36 +68,10 @@
         android:fullBackupContent="false"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config">
-        <activity
-            android:name=".MainActivity"
-            android:enabled="${flutterLauncherEnabled}"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:theme="@style/LaunchTheme"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize">
-            <meta-data
-                android:name="io.flutter.embedding.android.NormalTheme"
-                android:resource="@style/NormalTheme"/>
-            <meta-data
-                android:name="flutterEmbedding"
-                android:value="2"/>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <!-- No custom-scheme (roadstr://) intent-filter: Amber (NIP-55)
-                 returns results via startActivityForResult/onActivityResult,
-                 not a deep-link callback, so an exported BROWSABLE filter would
-                 be unused attack surface any website could trigger. -->
-        </activity>
-        <!-- The Kotlin app. Only one of the two launchers is enabled in a given build (see
-             `native_launcher` in app/build.gradle.kts); this one imports the Flutter app's data
-             before it shows the map. -->
+        <!-- The app. On the first start after an update from the Flutter version it imports that
+             version's data before it shows the map. -->
         <activity
             android:name=".startup.NativeAppActivity"
-            android:enabled="${nativeLauncherEnabled}"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/NativeCanaryTheme">
@@ -109,8 +83,7 @@
                  ACTION_SEND out of an intent-filter: Roadstr must not become a global share target. -->
         </activity>
         <!-- Dormant Compose packaging canary. It has no external intent filter
-             and no production code launches it; MainActivity remains the sole
-             MAIN/LAUNCHER entry point until the native cutover is approved. -->
+             and no production code launches it. -->
         <activity
             android:name=".feature.home.NativeCanaryActivity"
             android:excludeFromRecents="true"

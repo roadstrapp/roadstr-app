@@ -95,13 +95,6 @@ android {
         versionCode = 2073
         versionName = "1.6.0"
 
-        // Which activity answers the launcher. Since 0.6.0 the Kotlin app is the product: it answers
-        // the launcher and imports the Flutter app's data on first start. `-Pnative_launcher=false`
-        // builds the old Flutter launcher instead, for comparing the two.
-        val nativeLauncher = providers.gradleProperty("native_launcher").orNull != "false"
-        manifestPlaceholders["flutterLauncherEnabled"] = (!nativeLauncher).toString()
-        manifestPlaceholders["nativeLauncherEnabled"] = nativeLauncher.toString()
-
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
@@ -119,11 +112,9 @@ android {
                     "../../native-android/app/src/system/kotlin",
                 ),
             )
-            // The Kotlin launcher reads Roadstr's icon, cursor skins, bundled
-            // phrases and eSpeak data directly through AssetManager. Flutter
-            // also packages these below flutter_assets/, but that private
-            // prefix is not where the native runtime looks (and AAPT must
-            // expand the eSpeak .gz entry to the .tar name it opens).
+            // The app reads Roadstr's icon, cursor skins, bundled phrases and
+            // eSpeak data directly through AssetManager (AAPT expands the
+            // eSpeak .gz entry to the .tar name it opens).
             assets.directories.add("src/main/assets")
             assets.directories.add("../../assets")
         }
@@ -236,7 +227,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     // Match the versions already selected transitively by MapLibre/AndroidX.
     // Pinning them makes the native adapter reproducible without upgrading the
-    // existing Flutter runtime's network or coroutine stack.
+    // app's network or coroutine stack.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
@@ -244,7 +235,7 @@ dependencies {
     implementation("io.github.rallista:valhalla-models-config:0.6.0")
     implementation("io.github.rallista:valhalla-models:0.6.0")
     implementation("com.squareup.moshi:moshi-kotlin:1.15.1")
-    // The Kotlin app's own voice runtime (the Flutter plugin brings its copy for the legacy engine).
+    // The voice runtime.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.0")
 
     // 2026.06.01 is the last stable BOM line whose Compose UI artifacts keep
@@ -259,9 +250,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // maplibre_android 0.3.6 currently requests 13.5.+. Keep the same SDK the
-    // Flutter renderer resolves, but make native builds reproducible and stop a
-    // future 13.5.x publication from changing the binary without review.
+    // Strict, so that a future 13.5.x publication cannot change the binary without review.
     implementation("org.maplibre.gl:android-sdk-opengl") {
         version {
             strictly("13.5.2")
