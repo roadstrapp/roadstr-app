@@ -16,18 +16,20 @@ import kotlinx.coroutines.sync.withLock
  *
  * It asks Overpass once per area and keeps the answer on the phone for a month. The area is a cell of a
  * fixed grid (about 5 km), and the request names the cell's centre, not the user's position, so the
- * server learns the neighbourhood and never the exact spot. If the answer cannot be had, voice search
+ * server learns the neighbourhood and never the exact spot. What is kept is encrypted, file names
+ * included ([StreetNameVault]); if it cannot be encrypted it is not kept. If the answer cannot be had, voice search
  * works as it did before: nothing here is ever required.
  */
 class StreetGazetteer(
     private val overpass: NativeOverpassClient,
     private val cacheDirectory: File,
+    private val vault: StreetNameVault,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     data class Cell(val latitudeIndex: Int, val longitudeIndex: Int) {
         val centre: GeoPoint
             get() = GeoPoint((latitudeIndex + 0.5) * CELL_DEGREES, (longitudeIndex + 0.5) * CELL_DEGREES)
-        val fileName: String get() = "street-names-$latitudeIndex-$longitudeIndex.txt"
+        val id: String get() = "$latitudeIndex,$longitudeIndex"
     }
 
     private val loadLock = Mutex()
@@ -94,8 +96,11 @@ class StreetGazetteer(
     }
 
     private fun readFile(cell: Cell): List<String>? {
-        val file = File(cacheDirectory, cell.fileName)
-        val lines = runCatching { if (file.isFile) file.readLines() else null }.getOrNull() ?: return null
+        val lines = runCatching {
+            val name = vault.fileName(cell.id)
+            val file = File(cacheDirectory, name)
+            if (file.isFile && file.length() <= MAX_FILE_BYTES) vault.open(name, file.readBytes())?.lines() else null
+        }.getOrNull() ?: return null
         val written = lines.firstOrNull()?.removePrefix(HEADER)?.toLongOrNull() ?: return null
         if (clock() - written > MAX_AGE_MILLIS || written > clock() + MAX_AGE_MILLIS) return null
         return lines.drop(1).takeIf { it.isNotEmpty() }
@@ -104,14 +109,16 @@ class StreetGazetteer(
     private fun writeFile(cell: Cell, names: List<String>) {
         if (names.isEmpty()) return
         runCatching {
+            val name = vault.fileName(cell.id)
+            val sealed = vault.seal(name, HEADER + clock() + "\n" + names.joinToString("\n"))
             cacheDirectory.mkdirs()
-            File(cacheDirectory, cell.fileName).writeText(HEADER + clock() + "\n" + names.joinToString("\n"))
+            File(cacheDirectory, name).writeBytes(sealed)
             pruneOldFiles()
         }
     }
 
     private fun pruneOldFiles() {
-        val files = cacheDirectory.listFiles { file -> file.name.startsWith("street-names-") } ?: return
+        val files = cacheDirectory.listFiles { file -> file.name.startsWith(StreetNameVault.PREFIX) } ?: return
         files.sortedByDescending { it.lastModified() }.drop(MAX_FILES).forEach { it.delete() }
     }
 
@@ -123,10 +130,17 @@ class StreetGazetteer(
         private const val TIMEOUT_MILLIS = 20_000L
         private const val MAX_AGE_MILLIS = 30L * 24 * 60 * 60 * 1000
         private const val MAX_FILES = 12
+        private const val MAX_FILE_BYTES = MAX_BYTES + 4_096
+        private const val PLAIN_PREFIX = "street-names-"
         private const val RECENT_CELLS = 3
         private const val MAX_NAMES = 25_000
         private const val EXCLUDED_HIGHWAYS =
             "service|track|path|footway|steps|cycleway|bridleway|corridor|proposed|construction|platform|bus_stop|elevator|raceway"
+
+        /** Removes the files of versions up to 1.6.0, which were not encrypted and named their area. */
+        fun deletePlainFiles(cacheDirectory: File) {
+            cacheDirectory.listFiles { file -> file.name.startsWith(PLAIN_PREFIX) }?.forEach { it.delete() }
+        }
 
         /** One name per line, as `out csv` writes it; duplicates (one per way) and rubbish removed. */
         fun parse(csv: String): List<String> {

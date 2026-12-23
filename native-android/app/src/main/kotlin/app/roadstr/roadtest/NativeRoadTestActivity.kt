@@ -30,7 +30,9 @@ import app.roadstr.core.geo.GeoPoint
 import app.roadstr.service.hazards.NativeOverpassClient
 import app.roadstr.service.speech.AddressSpeechRefiner
 import app.roadstr.service.speech.AndroidSpeechGateway
+import app.roadstr.service.speech.AndroidStreetNameKeys
 import app.roadstr.service.speech.StreetGazetteer
+import app.roadstr.service.speech.StreetNameVault
 import app.roadstr.core.intent.NativeExternalDestinationInbox
 import app.roadstr.core.discovery.web.WebDiscoverySettings
 import app.roadstr.core.discovery.web.WebDiscoverySettingsCodec
@@ -125,13 +127,15 @@ open class NativeRoadTestActivity : ComponentActivity() {
     // The offline recogniser. Created on first use, so a phone that never taps the microphone pays
     // nothing for it; closed with the Activity.
     private val speechScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val streetNamesDirectory: File get() = File(noBackupFilesDir, "street-names")
     private val speechLazy = lazy(LazyThreadSafetyMode.NONE) {
         AndroidSpeechGateway(
             applicationContext,
             refiner = AddressSpeechRefiner(
                 gazetteer = StreetGazetteer(
                     overpass = NativeOverpassClient(httpClient),
-                    cacheDirectory = File(noBackupFilesDir, "street-names"),
+                    cacheDirectory = streetNamesDirectory,
+                    vault = StreetNameVault(AndroidStreetNameKeys(storeNames.alias("streetnames"))),
                 ),
                 position = { locationController.state.value.fix?.point?.let { GeoPoint(it.latitude, it.longitude) } },
                 scope = speechScope,
@@ -394,6 +398,8 @@ open class NativeRoadTestActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             setRecentsScreenshotEnabled(false)
         }
+        // Here and not in the recogniser: whoever stopped using voice search has the old files too.
+        speechScope.launch { runCatching { StreetGazetteer.deletePlainFiles(streetNamesDirectory) } }
         setContent { StartupGate { RoadstrContent() } }
     }
 

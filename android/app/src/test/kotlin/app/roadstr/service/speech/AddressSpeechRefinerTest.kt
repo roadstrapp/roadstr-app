@@ -36,7 +36,7 @@ class AddressSpeechRefinerTest {
             if (delayMillis > 0) delay(delayMillis)
             NativeHttpResponse(200, "", emptyMap(), csv.toByteArray())
         }
-        val gazetteer = StreetGazetteer(NativeOverpassClient(transport, listOf("https://a.test/api")), File(folder.root, "names"))
+        val gazetteer = StreetGazetteer(NativeOverpassClient(transport, listOf("https://a.test/api")), File(folder.root, "names"), testStreetNameVault())
         return AddressSpeechRefiner(gazetteer, { point }, scope, waitMillis)
     }
 

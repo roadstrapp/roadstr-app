@@ -88,6 +88,8 @@ listening card is on screen.
 * The engine code does not use the network; the only requests are the model download, which `huggingface.co` sees as an IP
   address and a file request, and the street names of the area, which Overpass sees as the centre of a 5 km cell (see above). `test/native_offline_speech_contract_test.dart` checks that the recorder and the engine know nothing
   about the network classes.
+* The street names are kept for a month, encrypted with keys in the Android Keystore (`StreetNameVault`). The file names are keyed
+  hashes, because the area a file is for says where the user has been. Plain files of 1.6.0 and earlier are deleted at start.
 * When it falls back to the phone's recogniser, whatever that recogniser does with audio is up to the phone's vendor, exactly
   as before.
 

@@ -22,6 +22,7 @@ class StreetGazetteerTest {
 
     private val here = GeoPoint(44.4949, 11.3426)
     private var now = 1_000_000_000_000L
+    private val vault = testStreetNameVault()
 
     private class Server(vararg replies: (String) -> Pair<Int, String>) {
         val answers = replies.toList()
@@ -35,7 +36,7 @@ class StreetGazetteerTest {
     }
 
     private fun gazetteer(server: Server, mirrors: List<String> = listOf("https://a.test/api", "https://b.test/api"), directory: File = File(folder.root, "names")) =
-        StreetGazetteer(NativeOverpassClient(server.transport, mirrors), directory, clock = { now })
+        StreetGazetteer(NativeOverpassClient(server.transport, mirrors), directory, vault, clock = { now })
 
     private val csv = "Via Darsena\nVia Chiavica Romea\nVia Darsena\nVia Alberoni\n"
 
@@ -113,6 +114,67 @@ class StreetGazetteerTest {
     }
 
     @Test
+    fun whatIsKeptNamesNeitherTheStreetsNorTheArea() = runBlocking {
+        gazetteer(Server({ 200 to csv })).load(here)
+        val file = File(folder.root, "names").listFiles()!!.single()
+        val content = String(file.readBytes(), Charsets.ISO_8859_1)
+        assertFalse(content.contains("Darsena"))
+        assertFalse(content.contains("v1 "))
+        assertFalse(file.name.contains("889") && file.name.contains("226"))
+    }
+
+    @Test
+    fun aFileThatWasChangedMovedOrSealedWithOtherKeysIsIgnored() = runBlocking {
+        val directory = File(folder.root, "names")
+        gazetteer(Server({ 200 to csv })).load(here)
+        val file = directory.listFiles()!!.single()
+        val good = file.readBytes()
+        fun cached(point: GeoPoint = here) = gazetteer(Server({ 500 to "" })).cached(point)
+        assertNotNull(cached())
+
+        for (index in listOf(0, 5, 40, 70, good.size - 1)) {
+            file.writeBytes(good.copyOf().also { it[index] = (it[index].toInt() xor 1).toByte() })
+            assertNull("byte $index", cached())
+        }
+        file.writeBytes(good.copyOf(20))
+        assertNull(cached())
+        file.writeBytes(good)
+
+        val elsewhere = GeoPoint(45.5, 9.2)
+        val other = gazetteer(Server({ 500 to "" })).cellOf(elsewhere)
+        File(directory, vault.fileName(other.id)).writeBytes(good)
+        assertNull("another area's file", cached(elsewhere))
+
+        val reinstalled = StreetGazetteer(
+            NativeOverpassClient(Server({ 500 to "" }).transport, listOf("https://a.test/api")), directory, testStreetNameVault(), clock = { now },
+        )
+        assertNull(reinstalled.cached(here))
+    }
+
+    @Test
+    fun withoutKeysTheNamesStillWorkButNothingIsWritten() = runBlocking {
+        val broken = StreetNameVault(object : StreetNameKeys {
+            override fun wrappingKey() = error("no keystore")
+            override fun namingKey() = error("no keystore")
+        })
+        val directory = File(folder.root, "names")
+        val g = StreetGazetteer(
+            NativeOverpassClient(Server({ 200 to csv }).transport, listOf("https://a.test/api")), directory, broken, clock = { now },
+        )
+        assertEquals(3, g.load(here)!!.size)
+        assertTrue(directory.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun theOldPlainFilesAreRemovedAndTheSealedOnesStay() = runBlocking {
+        val directory = File(folder.root, "names")
+        gazetteer(Server({ 200 to csv })).load(here)
+        File(directory, "street-names-889-226.txt").writeText("v1 1\nVia Darsena")
+        StreetGazetteer.deletePlainFiles(directory)
+        assertTrue(directory.listFiles()!!.single().name.startsWith(StreetNameVault.PREFIX))
+    }
+
+    @Test
     fun aDeadMirrorIsSkippedAndTheNextOneAnswers() = runBlocking {
         val server = Server({ 500 to "<html>" }, { 200 to csv })
         val index = gazetteer(server).load(here)
@@ -153,4 +215,14 @@ class StreetGazetteerTest {
         }
         assertTrue(File(folder.root, "names").listFiles()!!.size <= 12)
     }
+}
+
+/** A vault with keys of its own, made up for the test. */
+internal fun testStreetNameVault(): StreetNameVault {
+    val wrapping = javax.crypto.spec.SecretKeySpec(java.security.SecureRandom().generateSeed(32), "AES")
+    val naming = javax.crypto.spec.SecretKeySpec(java.security.SecureRandom().generateSeed(32), "HmacSHA256")
+    return StreetNameVault(object : StreetNameKeys {
+        override fun wrappingKey() = wrapping
+        override fun namingKey() = naming
+    })
 }

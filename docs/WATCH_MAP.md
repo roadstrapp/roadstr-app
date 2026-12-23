@@ -8,9 +8,10 @@ SpellboundFit carries it over its encrypted Bluetooth link and the watch draws i
 - **Off by default:** Settings → Watch.
 - **Pulled, never pushed:** SpellboundFit asks about once a second while the map is on the watch's screen. With no trip, or with the
   setting off, the answer is null.
-- **To whom:** `WatchMapProvider` answers only the package `dev.spellboundfit`; any other caller gets a `SecurityException`. The system
-  guarantees the package name, not who signed it: on a phone without SpellboundFit, another app installed under that name would be
-  answered, if the setting is on.
+- **To whom:** `WatchMapProvider` answers only the package `dev.spellboundfit` signed with the certificate of its releases (SHA-256
+  `d9401071e134c34d3d7d2dceb09f6f28c3201936412a56d60eebb50da181bce0`); any other caller gets a `SecurityException`, including an app
+  installed under that name and a SpellboundFit built with a debug key. A new signing key for SpellboundFit needs a change in
+  `WatchCompanion` first, unless the key is rotated with the APK signature scheme v3 and keeps the old one in its history.
 - **What:** lines and a position in whole metres around an anchor. The anchor's coordinates are not sent.
 
 ## Where the streets come from

@@ -16,8 +16,11 @@ class WatchMapProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
-        // Checked by the system against the caller's uid, so another app cannot claim the name.
-        if (callingPackage != WATCH_COMPANION) throw SecurityException("Not the watch companion")
+        val packages = context?.packageManager
+        // The name is checked by the system against the caller's uid, the author by the certificate.
+        if (packages == null || !WatchCompanion.isCaller(packages, callingPackage)) {
+            throw SecurityException("Not the watch companion")
+        }
         if (method != METHOD) return null
         val runtime = NativeGuidanceRuntimeHolder.peek() ?: return null
         val answer = runtime.watchMap(heldScene = extras?.getInt(KEY_SCENE_ID, -1) ?: -1) ?: return null
@@ -36,7 +39,6 @@ class WatchMapProvider : ContentProvider() {
     override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<out String>?): Int = 0
 
     private companion object {
-        const val WATCH_COMPANION = "dev.spellboundfit"
         const val METHOD = "map"
         const val KEY_SCENE_ID = "scene_id"
         const val KEY_SCENE = "scene"
