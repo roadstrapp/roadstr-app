@@ -78,6 +78,22 @@ class NativeNip58ServiceTest {
     }
 
     @Test
+    fun `a badge list that could not be read is never replaced`() = runBlocking {
+        val event = TestKeys.sign(
+            Nip58Protocol.awardDraft(TestKeys.PUBLIC_B, 1_000, reference, listOf(TestKeys.PUBLIC_A)),
+            TestKeys.PRIVATE_B,
+        )
+        val award = Nip58Protocol.parseAward(event) { NativeNostrWire.verify(event) }!!
+
+        network.down += relays.first()
+        assertFalse(service().addToProfile(award))
+        assertTrue(network.stored[relays.last()].orEmpty().isEmpty())
+
+        network.down.clear()
+        assertTrue(service().addToProfile(award))
+    }
+
+    @Test
     fun `award for another account cannot be accepted`() = runBlocking {
         val event = TestKeys.sign(
             Nip58Protocol.awardDraft(TestKeys.PUBLIC_B, 1_000, reference, listOf("cc".repeat(32))),

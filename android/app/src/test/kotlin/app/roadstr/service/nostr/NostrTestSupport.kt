@@ -160,3 +160,21 @@ class FakeRelayNetwork : NativeRelayConnector {
         }
     }
 }
+
+/** Sync marks kept in memory, per account like the real store. */
+class MemoryFavoritesSyncStore : NativeFavoritesSyncStore {
+    private val marks = HashMap<String, Long>()
+    private val cleaned = HashSet<String>()
+
+    override fun lastCreatedAt(pubkey: String): Long? = marks[pubkey]
+
+    override fun setLastCreatedAt(pubkey: String, createdAt: Long) {
+        marks[pubkey] = createdAt
+    }
+
+    override fun legacyCleaned(pubkey: String): Boolean = pubkey in cleaned
+
+    override fun markLegacyCleaned(pubkey: String) {
+        cleaned += pubkey
+    }
+}

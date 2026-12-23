@@ -41,6 +41,8 @@ class NativeRoadTestNostrProfileService {
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     suspend fun fetch(pubkeyHex: String): NativeProfileMetadata? {

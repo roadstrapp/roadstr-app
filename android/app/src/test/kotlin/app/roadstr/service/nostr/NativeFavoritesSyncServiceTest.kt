@@ -18,13 +18,8 @@ class NativeFavoritesSyncServiceTest {
         mapOf<String, Any?>("label" to "Lavoro", "address" to "", "lat" to 38.7, "lon" to -9.1),
     )
 
-    private class MemoryStore : NativeFavoritesSyncStore {
-        override var lastCreatedAt: Long? = null
-        override var legacyCleaned: Boolean = false
-    }
-
     private fun service(
-        store: NativeFavoritesSyncStore = MemoryStore(),
+        store: NativeFavoritesSyncStore = MemoryFavoritesSyncStore(),
         passphrase: String? = null,
         custom: String? = null,
         s: NativeNostrSigner = signer,
@@ -42,7 +37,7 @@ class NativeFavoritesSyncServiceTest {
 
     @Test
     fun `a push is published to every default relay under the hashed tag at the top of the hour`() = runBlocking {
-        val store = MemoryStore()
+        val store = MemoryFavoritesSyncStore()
         assertTrue(service(store).push(places))
 
         for (url in FavoritesSyncProtocol.defaultRelays) {
@@ -51,7 +46,7 @@ class NativeFavoritesSyncServiceTest {
             assertTrue(NativeNostrWire.verify(event))
             assertFalse("the plaintext must not be on the relay", (event["content"] as String).contains("Casa"))
         }
-        assertNotNull(store.lastCreatedAt)
+        assertNotNull(store.lastCreatedAt(TestKeys.PUBLIC_A))
     }
 
     @Test
@@ -60,7 +55,7 @@ class NativeFavoritesSyncServiceTest {
         val small = (snapshots().first()["content"] as String).length
         val other = FakeRelayNetwork().also { }
         val bigger = NativeFavoritesSyncService(
-            signer, other, MemoryStore(), { null }, { null }, { now },
+            signer, other, MemoryFavoritesSyncStore(), { null }, { null }, { now },
         )
         bigger.push(places)
         val larger = (other.stored.values.first().first()["content"] as String).length
@@ -70,7 +65,7 @@ class NativeFavoritesSyncServiceTest {
     @Test
     fun `a fresh device pulls what another pushed`() = runBlocking {
         service().push(places)
-        val pulled = service(store = MemoryStore()).pull()
+        val pulled = service(store = MemoryFavoritesSyncStore()).pull()
 
         assertTrue(pulled is NativeFavoritesPull.Ok)
         assertEquals(
@@ -82,17 +77,40 @@ class NativeFavoritesSyncServiceTest {
     @Test
     fun `a snapshot older than the local high-water mark is ignored`() = runBlocking {
         service().push(places)
-        val ahead = MemoryStore().also { it.lastCreatedAt = now + 10 * 3600 }
+        val ahead = MemoryFavoritesSyncStore().also { it.setLastCreatedAt(TestKeys.PUBLIC_A, now + 10 * 3600) }
         assertEquals(NativeFavoritesPull.None, service(store = ahead).pull())
+    }
+
+    @Test
+    fun `the high-water mark of one account does not hide the backup of another`() = runBlocking {
+        val other = NativeLocalKeySigner { TestKeys.PRIVATE_B }
+        val older = NativeFavoritesSyncService(
+            other, network, MemoryFavoritesSyncStore(), { null }, { null }, { now - 48 * 3600 },
+        )
+        assertTrue(older.push(places.take(1)))
+
+        // The same phone, used by account A today, then logged in as B.
+        val phone = MemoryFavoritesSyncStore()
+        assertTrue(service(phone).push(places))
+        val pulled = service(phone, s = other).pull()
+
+        assertEquals(listOf("Casa"), (pulled as NativeFavoritesPull.Ok).favorites.map { it["label"] })
+        // Going back to A still refuses a replay of anything older than A's own mark.
+        network.stored.values.forEach { events -> events.removeAll { it["pubkey"] == TestKeys.PUBLIC_A } }
+        val replay = NativeFavoritesSyncService(
+            signer, network, MemoryFavoritesSyncStore(), { null }, { null }, { now - 24 * 3600 },
+        )
+        assertTrue(replay.push(places))
+        assertEquals(NativeFavoritesPull.None, service(phone).pull())
     }
 
     @Test
     fun `a passphrase adds an independent layer and a wrong one is reported as locked`() = runBlocking {
         assertTrue(service(passphrase = "hunter2").push(places))
 
-        assertEquals(NativeFavoritesPull.Locked, service(store = MemoryStore(), passphrase = null).pull())
-        assertEquals(NativeFavoritesPull.Locked, service(store = MemoryStore(), passphrase = "nope").pull())
-        val opened = service(store = MemoryStore(), passphrase = "hunter2").pull()
+        assertEquals(NativeFavoritesPull.Locked, service(store = MemoryFavoritesSyncStore(), passphrase = null).pull())
+        assertEquals(NativeFavoritesPull.Locked, service(store = MemoryFavoritesSyncStore(), passphrase = "nope").pull())
+        val opened = service(store = MemoryFavoritesSyncStore(), passphrase = "hunter2").pull()
         assertEquals(2, (opened as NativeFavoritesPull.Ok).favorites.size)
     }
 
@@ -141,7 +159,7 @@ class NativeFavoritesSyncServiceTest {
             NativeNostrWire.tagValue(it, "d") == FavoritesSyncProtocol.hashedDTag(TestKeys.PUBLIC_A)
         }
         assertEquals(1, live.size)
-        assertTrue(service(store = MemoryStore()).pull() is NativeFavoritesPull.Ok)
+        assertTrue(service(store = MemoryFavoritesSyncStore()).pull() is NativeFavoritesPull.Ok)
     }
 
     @Test
@@ -157,10 +175,10 @@ class NativeFavoritesSyncServiceTest {
 
     @Test
     fun `the obsolete fixed-tag snapshot is wiped once, and only when signing is silent`() = runBlocking {
-        val store = MemoryStore()
+        val store = MemoryFavoritesSyncStore()
         service(store).push(places)
         val relay = FavoritesSyncProtocol.defaultRelays.first()
-        assertTrue(store.legacyCleaned)
+        assertTrue(store.legacyCleaned(TestKeys.PUBLIC_A))
         assertTrue(network.stored[relay].orEmpty().any { (it["kind"] as Number).toInt() == 5 })
         val wiped = network.stored[relay].orEmpty().single {
             NativeNostrWire.tagValue(it, "d") == FavoritesSyncProtocol.LEGACY_D_TAG
@@ -171,9 +189,9 @@ class NativeFavoritesSyncServiceTest {
             override val signsSilently = false
         }
         val other = FakeRelayNetwork()
-        val interactiveStore = MemoryStore()
+        val interactiveStore = MemoryFavoritesSyncStore()
         NativeFavoritesSyncService(interactive, other, interactiveStore, { null }, { null }, { now }).push(places)
-        assertFalse("no extra popups for an external signer", interactiveStore.legacyCleaned)
+        assertFalse("no extra popups for an external signer", interactiveStore.legacyCleaned(TestKeys.PUBLIC_A))
     }
 
     @Test

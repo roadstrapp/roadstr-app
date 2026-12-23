@@ -9,7 +9,7 @@ import app.roadstr.service.nostr.FakeConnector
 import app.roadstr.service.nostr.FakeRelayNetwork
 import app.roadstr.service.nostr.ManualScheduler
 import app.roadstr.service.nostr.NativeFavoritesSyncService
-import app.roadstr.service.nostr.NativeFavoritesSyncStore
+import app.roadstr.service.nostr.MemoryFavoritesSyncStore
 import app.roadstr.service.nostr.NativeProfileVisibilityService
 import app.roadstr.service.nostr.NativeRelayFetcher
 import app.roadstr.service.nostr.NativeRelayPublisher
@@ -146,10 +146,7 @@ class NativeShellZapFlowTest {
                 relays = relays,
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             ),
-            favoritesSync = NativeFavoritesSyncService(signer, network, object : NativeFavoritesSyncStore {
-                override var lastCreatedAt: Long? = null
-                override var legacyCleaned: Boolean = false
-            }, { null }, { null }),
+            favoritesSync = NativeFavoritesSyncService(signer, network, MemoryFavoritesSyncStore(), { null }, { null }),
             visibility = NativeProfileVisibilityService(signer, NativeRelayPublisher(network, relays), NativeRelayFetcher(network), relays),
             syncSecrets = object : NativeShellSyncSecrets {
                 override fun passphraseConfigured() = false

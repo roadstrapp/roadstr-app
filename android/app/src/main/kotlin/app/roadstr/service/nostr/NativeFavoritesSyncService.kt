@@ -12,13 +12,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** The two values sync must remember between launches. */
+/**
+ * The two values sync must remember between launches, for each account: with one mark for the whole
+ * device, logging in as somebody else made their older backup look like a rollback.
+ */
 interface NativeFavoritesSyncStore {
-    /** Newest snapshot timestamp this device has seen or published (anti-rollback). */
-    var lastCreatedAt: Long?
+    /** Newest snapshot timestamp of [pubkey] this device has seen or published (anti-rollback). */
+    fun lastCreatedAt(pubkey: String): Long?
 
-    /** Whether the obsolete fixed-tag snapshot has already been wiped. */
-    var legacyCleaned: Boolean
+    fun setLastCreatedAt(pubkey: String, createdAt: Long)
+
+    /** Whether the obsolete fixed-tag snapshot of [pubkey] has already been wiped. */
+    fun legacyCleaned(pubkey: String): Boolean
+
+    fun markLegacyCleaned(pubkey: String)
 }
 
 sealed interface NativeFavoritesPull {
@@ -98,35 +105,35 @@ class NativeFavoritesSyncService(
         val encrypted = signer.nip44Encrypt(pubkey, FavoritesSyncProtocol.padToBucket(plaintext))
             ?: return failed("push: the signer could not encrypt")
 
-        val createdAt = FavoritesSyncProtocol.nextCreatedAt(nowSeconds(), store.lastCreatedAt ?: 0L)
+        val createdAt = FavoritesSyncProtocol.nextCreatedAt(nowSeconds(), store.lastCreatedAt(pubkey) ?: 0L)
         val signed = signer.sign(FavoritesSyncProtocol.snapshotDraft(pubkey, createdAt, encrypted))
             ?: return failed("push: the signer did not sign")
 
         val published = publisherFactory(relays()).publish(signed)
         if (!published) return failed("push: no relay accepted the snapshot")
         diagnostics("push: published ${favorites.size} places at $createdAt")
-        store.lastCreatedAt = createdAt
+        store.setLastCreatedAt(pubkey, createdAt)
         // One-time hygiene: wipe and ask relays to delete the old fingerprintable
         // fixed-tag snapshot. Only when signing is silent: on an external signer
         // each event is another confirmation popup, and the cleanup is
         // best-effort anyway (archiving relays keep history regardless).
-        if (signer.signsSilently && !store.legacyCleaned) {
+        if (signer.signsSilently && !store.legacyCleaned(pubkey)) {
             cleanupLegacy(pubkey)
-            store.legacyCleaned = true
+            store.markLegacyCleaned(pubkey)
         }
         return true
     }
 
     private suspend fun cleanupLegacy(pubkey: String) {
         val publisher = publisherFactory(relays())
-        val wipe = signer.sign(FavoritesSyncProtocol.legacyWipeDraft(pubkey, nextTimestamp()))
-        val deletion = signer.sign(FavoritesSyncProtocol.legacyDeletionDraft(pubkey, nextTimestamp()))
+        val wipe = signer.sign(FavoritesSyncProtocol.legacyWipeDraft(pubkey, nextTimestamp(pubkey)))
+        val deletion = signer.sign(FavoritesSyncProtocol.legacyDeletionDraft(pubkey, nextTimestamp(pubkey)))
         wipe?.let { publisher.publish(it) }
         deletion?.let { publisher.publish(it) }
     }
 
-    private fun nextTimestamp(): Long =
-        FavoritesSyncProtocol.nextCreatedAt(nowSeconds(), store.lastCreatedAt ?: 0L)
+    private fun nextTimestamp(pubkey: String): Long =
+        FavoritesSyncProtocol.nextCreatedAt(nowSeconds(), store.lastCreatedAt(pubkey) ?: 0L)
 
     /**
      * Fetches, verifies and decrypts the newest snapshot across all relays.
@@ -141,8 +148,9 @@ class NativeFavoritesSyncService(
             ?: return notFound()
 
         val fetchedAt = NativeNostrWire.integral(best["created_at"]) ?: 0L
-        if (!FavoritesSyncProtocol.passesRollbackGuard(fetchedAt, store.lastCreatedAt)) {
-            return none("snapshot $fetchedAt is older than the local mark ${store.lastCreatedAt}")
+        val mark = store.lastCreatedAt(pubkey)
+        if (!FavoritesSyncProtocol.passesRollbackGuard(fetchedAt, mark)) {
+            return none("snapshot $fetchedAt is older than the local mark $mark")
         }
         val content = best["content"] as? String
         if (content.isNullOrEmpty()) return none("snapshot has no content")
@@ -167,7 +175,7 @@ class NativeFavoritesSyncService(
             decoded is List<*> -> decoded
             else -> return none("the decrypted snapshot is neither a list nor an envelope")
         }
-        store.lastCreatedAt = fetchedAt
+        store.setLastCreatedAt(pubkey, fetchedAt)
         @Suppress("UNCHECKED_CAST")
         val entries = list.filterIsInstance<Map<*, *>>().map { it as Map<String, Any?> }
         diagnostics("pulled ${entries.size} places (snapshot $fetchedAt)")

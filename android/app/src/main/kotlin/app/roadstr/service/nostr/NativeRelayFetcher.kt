@@ -22,7 +22,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The budget is counted before the signature check, so a relay ignoring the
  * `limit` in the filter and flooding events cannot make the client pay for
  * verifying all of them. Whatever was collected when the query ends, for any
- * reason, is returned; a failed relay returns an empty list.
+ * reason, is returned; a failed relay returns an empty list. A caller that must
+ * tell "the relay has nothing" from "the relay did not answer" passes
+ * `onEndOfStored`, called only when the relay said it sent all it has.
  */
 class NativeRelayFetcher(
     private val connector: NativeRelayConnector,
@@ -37,9 +39,10 @@ class NativeRelayFetcher(
         kind: Int,
         route: NostrIngressRoute,
         maxEvents: Int,
+        onEndOfStored: () -> Unit = {},
         accept: (Map<String, Any?>) -> Boolean,
     ): List<Map<String, Any?>> =
-        fetch(url, subscriptionId, filter, mapOf(kind to route), maxEvents, accept)
+        fetch(url, subscriptionId, filter, mapOf(kind to route), maxEvents, onEndOfStored, accept)
 
     /** Same query for a filter that asks for several kinds, each routed on its own. */
     suspend fun fetch(
@@ -48,6 +51,7 @@ class NativeRelayFetcher(
         filter: Map<String, Any?>,
         routes: Map<Int, NostrIngressRoute>,
         maxEvents: Int,
+        onEndOfStored: () -> Unit = {},
         accept: (Map<String, Any?>) -> Boolean,
     ): List<Map<String, Any?>> {
         val collected = ArrayList<Map<String, Any?>>()
@@ -96,6 +100,7 @@ class NativeRelayFetcher(
                                     is NostrRelayEoseMessage ->
                                         if (message.subscriptionId == subscriptionId) {
                                             diagnostics("fetch $host: EOSE, $seen events seen, ${collected.size} accepted")
+                                            onEndOfStored()
                                             finish()
                                         }
 

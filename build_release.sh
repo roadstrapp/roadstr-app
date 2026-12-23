@@ -118,9 +118,10 @@ if [ -f "$KEY_PROPS" ]; then
     fi
 
     EXPECTED_CERT_SHA256=$(
-        keytool -list -v \
+        # Through the environment: an argument is visible to every local process.
+        ROADSTR_STORE_PASSWORD="$STORE_PASSWORD" keytool -list -v \
             -keystore "$RESOLVED_STORE_FILE" \
-            -storepass "$STORE_PASSWORD" \
+            -storepass:env ROADSTR_STORE_PASSWORD \
             -alias "$KEY_ALIAS" 2>/dev/null \
             | awk '/SHA256:/ {gsub(":", "", $2); print toupper($2); exit}'
     )

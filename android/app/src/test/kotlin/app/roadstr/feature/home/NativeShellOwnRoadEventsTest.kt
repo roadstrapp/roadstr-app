@@ -10,7 +10,7 @@ import app.roadstr.service.nostr.FakeConnector
 import app.roadstr.service.nostr.FakeRelayNetwork
 import app.roadstr.service.nostr.ManualScheduler
 import app.roadstr.service.nostr.NativeFavoritesSyncService
-import app.roadstr.service.nostr.NativeFavoritesSyncStore
+import app.roadstr.service.nostr.MemoryFavoritesSyncStore
 import app.roadstr.service.nostr.NativeLocalKeySigner
 import app.roadstr.service.nostr.NativeNostrSigner
 import app.roadstr.service.nostr.NativePendingReportStorage
@@ -38,11 +38,6 @@ class NativeShellOwnRoadEventsTest {
     private val session = NativeRoadEventSession()
     private val heard = mutableListOf<Map<String, Any?>>()
     private var signCalls = 0
-
-    private class MemoryStore : NativeFavoritesSyncStore {
-        override var lastCreatedAt: Long? = null
-        override var legacyCleaned: Boolean = false
-    }
 
     /** Counts how many times the account's signer was asked: Amber/bunker users feel each one. */
     private fun countingSigner(): NativeNostrSigner {
@@ -73,7 +68,7 @@ class NativeShellOwnRoadEventsTest {
                 nowSeconds = { now },
                 scope = scope,
             ),
-            favoritesSync = NativeFavoritesSyncService(signer, network, MemoryStore(), { null }, { null }, { now }),
+            favoritesSync = NativeFavoritesSyncService(signer, network, MemoryFavoritesSyncStore(), { null }, { null }, { now }),
             visibility = NativeProfileVisibilityService(
                 signer, NativeRelayPublisher(network, listOf("wss://p1.example")),
                 NativeRelayFetcher(network), listOf("wss://p1.example"), { now },

@@ -7,11 +7,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class ZzLiveSyncProbeTest {
-    private class MemoryStore : NativeFavoritesSyncStore {
-        override var lastCreatedAt: Long? = null
-        override var legacyCleaned: Boolean = false
-    }
-
     @Test
     fun live() = runBlocking {
         if (System.getenv("ROADSTR_LIVE_PROBE") != "1") return@runBlocking
@@ -19,11 +14,11 @@ class ZzLiveSyncProbeTest {
         val signer = NativeLocalKeySigner { key }
         println("PUB " + NostrSchnorr.publicKey(key))
         val connector = OkHttpRelayConnector()
-        val store = MemoryStore()
+        val store = MemoryFavoritesSyncStore()
         val service = NativeFavoritesSyncService(signer, connector, store, { null }, { null })
         val places = listOf(mapOf<String, Any?>("label" to "Casa", "address" to "x", "lat" to 38.7, "lon" to -9.1))
         println("PUSH " + service.push(places))
-        val fresh = MemoryStore()
+        val fresh = MemoryFavoritesSyncStore()
         val reader = NativeFavoritesSyncService(signer, connector, fresh, { null }, { null })
         for (url in service.relays()) {
             val fetcher = NativeRelayFetcher(connector)

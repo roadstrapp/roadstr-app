@@ -26,19 +26,48 @@ internal class NativeRoadTestSyncStorage(
     )
     private val state = context.applicationContext.getSharedPreferences(names.prefs("sync_state"), Context.MODE_PRIVATE)
 
-    override var lastCreatedAt: Long?
+    /**
+     * The marks of versions that kept one for the whole device, and of an imported profile. They
+     * belong to the first account that syncs, see [claimUnscoped].
+     */
+    val unscopedLastCreatedAt: Long?
         get() = state.getLong(LAST_CREATED_AT, -1L).takeIf { it >= 0L }
-        set(value) {
-            state.edit().apply {
-                if (value == null) remove(LAST_CREATED_AT) else putLong(LAST_CREATED_AT, value)
-            }.apply()
-        }
 
-    override var legacyCleaned: Boolean
+    val unscopedLegacyCleaned: Boolean
         get() = state.getBoolean(LEGACY_CLEANED, false)
-        set(value) {
-            state.edit().putBoolean(LEGACY_CLEANED, value).apply()
-        }
+
+    override fun lastCreatedAt(pubkey: String): Long? {
+        claimUnscoped(pubkey)
+        return state.getLong(scoped(LAST_CREATED_AT, pubkey), -1L).takeIf { it >= 0L }
+    }
+
+    override fun setLastCreatedAt(pubkey: String, createdAt: Long) {
+        claimUnscoped(pubkey)
+        state.edit().putLong(scoped(LAST_CREATED_AT, pubkey), createdAt).apply()
+    }
+
+    override fun legacyCleaned(pubkey: String): Boolean {
+        claimUnscoped(pubkey)
+        return state.getBoolean(scoped(LEGACY_CLEANED, pubkey), false)
+    }
+
+    override fun markLegacyCleaned(pubkey: String) {
+        claimUnscoped(pubkey)
+        state.edit().putBoolean(scoped(LEGACY_CLEANED, pubkey), true).apply()
+    }
+
+    @Synchronized
+    private fun claimUnscoped(pubkey: String) {
+        if (!state.contains(LAST_CREATED_AT) && !state.contains(LEGACY_CLEANED)) return
+        state.edit().apply {
+            unscopedLastCreatedAt?.let { putLong(scoped(LAST_CREATED_AT, pubkey), it) }
+            if (unscopedLegacyCleaned) putBoolean(scoped(LEGACY_CLEANED, pubkey), true)
+            remove(LAST_CREATED_AT)
+            remove(LEGACY_CLEANED)
+        }.apply()
+    }
+
+    private fun scoped(key: String, pubkey: String) = "${key}_$pubkey"
 
     /** The passphrase itself, for the sync service; the UI only asks [passphraseConfigured]. */
     fun passphrase(): String? = runCatching { secrets.read(PASSPHRASE) }.getOrNull()?.takeIf(String::isNotEmpty)

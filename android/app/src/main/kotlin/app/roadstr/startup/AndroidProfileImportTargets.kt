@@ -95,8 +95,8 @@ internal class AndroidProfileImportTargets(
     private fun syncMatches(value: ImportedSync): Boolean =
         sync.passphrase() == value.passphrase &&
             sync.customRelay() == value.customRelay?.let(CustomRelayPolicy::normalise) &&
-            sync.lastCreatedAt == value.lastCreatedAt &&
-            sync.legacyCleaned == value.legacyCleaned &&
+            sync.unscopedLastCreatedAt == value.lastCreatedAt &&
+            sync.unscopedLegacyCleaned == value.legacyCleaned &&
             sync.lastSyncMillis() == value.lastSyncMillis
 
     private fun writeActivity(profile: ImportedProfile) {

@@ -4,6 +4,7 @@ import app.roadstr.core.protocol.nostr.Nip58BadgeAward
 import app.roadstr.core.protocol.nostr.Nip58BadgeReference
 import app.roadstr.core.protocol.nostr.Nip58Protocol
 import app.roadstr.core.protocol.nostr.NostrIngressRoute
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -74,7 +75,11 @@ class NativeNip58Service(
     suspend fun addToProfile(award: Nip58BadgeAward): Boolean {
         val owner = signer.pubkeyHex ?: return false
         if (owner !in award.recipients) return false
-        val existing = fetchProfile(owner)
+        val answered = AtomicInteger()
+        val existing = fetchProfile(owner) { answered.incrementAndGet() }
+        // The list is replaceable: publishing without having read it would erase the badges in it.
+        // "No list" is only believed when every relay said so.
+        if (existing == null && answered.get() < relays.size) return false
         val draft = Nip58Protocol.profileBadgesDraft(
             ownerPubkey = owner,
             createdAt = nowSeconds(),
@@ -85,7 +90,7 @@ class NativeNip58Service(
         return publisher.publish(signed)
     }
 
-    private suspend fun fetchProfile(owner: String): Map<String, Any?>? {
+    private suspend fun fetchProfile(owner: String, onAnswered: () -> Unit): Map<String, Any?>? {
         val events = coroutineScope {
             relays.map { relay ->
                 async {
@@ -99,6 +104,7 @@ class NativeNip58Service(
                         Nip58Protocol.PROFILE_BADGES_KIND,
                         NostrIngressRoute.PROFILE_BADGES,
                         4,
+                        onAnswered,
                     ) { event ->
                         event["pubkey"] == owner && NativeNostrWire.verify(event)
                     }

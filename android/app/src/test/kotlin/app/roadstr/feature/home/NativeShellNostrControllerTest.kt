@@ -10,7 +10,7 @@ import app.roadstr.service.nostr.FakeConnector
 import app.roadstr.service.nostr.FakeRelayNetwork
 import app.roadstr.service.nostr.ManualScheduler
 import app.roadstr.service.nostr.NativeFavoritesSyncService
-import app.roadstr.service.nostr.NativeFavoritesSyncStore
+import app.roadstr.service.nostr.MemoryFavoritesSyncStore
 import app.roadstr.service.nostr.NativeLocalKeySigner
 import app.roadstr.service.nostr.NativeNostrSigner
 import app.roadstr.service.nostr.NativePendingReportStorage
@@ -57,11 +57,6 @@ class NativeShellNostrControllerTest {
         }
     }
 
-    private class MemoryStore : NativeFavoritesSyncStore {
-        override var lastCreatedAt: Long? = null
-        override var legacyCleaned: Boolean = false
-    }
-
     private fun nostr(signer: NativeNostrSigner = NativeLocalKeySigner { TestKeys.PRIVATE_A }): NativeShellNostr {
         val connector = FakeConnector()
         val scheduler = ManualScheduler()
@@ -82,7 +77,7 @@ class NativeShellNostrControllerTest {
                 scope = scope,
             ),
             favoritesSync = NativeFavoritesSyncService(
-                signer, network, MemoryStore(), { passphrase }, { null }, { now },
+                signer, network, MemoryFavoritesSyncStore(), { passphrase }, { null }, { now },
             ),
             visibility = NativeProfileVisibilityService(
                 signer, NativeRelayPublisher(network, listOf("wss://p1.example")),
