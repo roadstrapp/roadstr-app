@@ -4,6 +4,24 @@ All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stab
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-12-27
+
+Roadstr opens the places of other apps, requested by [jurjendevries](https://github.com/jurjendevries) in
+[#18](https://github.com/roadstrapp/roadstr-app/issues/18).
+
+### Added
+
+- **`geo:` links from other apps.** Tapping the place of a calendar event, a contact's address or a position in a chat now offers
+  Roadstr among the map apps. A point (`geo:lat,lon` or `geo:0,0?q=lat,lon(label)`) shows its label and coordinates and becomes the
+  destination only after a confirmation; an address (`geo:0,0?q=address`) is searched, and you pick the result. The link opens in the
+  Roadstr that is already running, so a trip in progress goes on. Web pages cannot open it. See
+  [`docs/DESTINATION_JSON.md`](docs/DESTINATION_JSON.md).
+
+### Fixed
+
+- A destination sent by another app no longer comes back after rotating the screen or reopening Roadstr from the recent apps.
+- In the built-in browser, a map link whose address only begins with two numbers is no longer read as coordinates.
+
 ## [1.7.0] — 2026-12-23
 
 ### Security

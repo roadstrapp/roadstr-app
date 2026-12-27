@@ -1,0 +1,1 @@
+New: Roadstr opens the places of other apps. Tap the map icon of a calendar event, a contact's address or a position in a chat and choose Roadstr: a point becomes the destination after you confirm it, an address is searched. Fixed: a destination sent by another app no longer comes back after rotating the screen.
