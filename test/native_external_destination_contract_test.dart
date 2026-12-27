@@ -18,11 +18,26 @@ void main() {
     expect(activity, contains('intent.getStringExtra(Intent.EXTRA_TEXT)'));
     expect(activity, contains('externalDestinationInbox.requests.collectAsStateWithLifecycle()'));
     expect(shell, contains('coordinator.selectDestinationAndCalculate('));
-    expect(shell, contains('coordinator.selectDestination(destination.label, point, null, myLocationLabel)'));
-    expect(shell, contains('onExternalDestinationConsumed(request.revision)'));
+    expect(shell, contains('coordinator.selectDestination(destination.label, point, gpsSearchPoint, myLocationLabel)'));
+    expect(shell, contains('onExternalRequestConsumed(request.revision)'));
 
     // Tankful resolves the launcher component explicitly. Do not enlarge the public surface by
     // registering Roadstr as an implicit system-wide share target.
     expect(productionManifest, isNot(contains('android.intent.action.SEND')));
+  });
+
+  test('a geo link is confirmed, and an address is searched after the introduction', () {
+    final activity = File(
+      'native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt',
+    ).readAsStringSync();
+    final shell = File(
+      'android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt',
+    ).readAsStringSync();
+
+    expect(activity, contains('externalDestinationInbox.offerGeoLink(intent.dataString)'));
+    expect(activity, contains('Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY'));
+    expect(shell, contains('if (!request.confirm) takeExternalDestination(request)'));
+    expect(shell, contains('if (linkedPlace != null && shellReady)'));
+    expect(shell, contains('coordinator.submitSearch(request.query, gpsSearchPoint)'));
   });
 }

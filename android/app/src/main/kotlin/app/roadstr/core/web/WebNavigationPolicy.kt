@@ -1,6 +1,7 @@
 package app.roadstr.core.web
 
 import app.roadstr.core.discovery.web.SearxngEndpointPolicy
+import app.roadstr.core.intent.GeoLink
 import app.roadstr.core.network.PublicAddressPolicy
 import java.net.IDN
 import java.net.URI
@@ -50,7 +51,6 @@ object WebNavigationPolicy {
     private const val MIN_PHONE_DIGITS = 3
     private const val MAX_PHONE_CHARS = 32
     private val phoneChars = Regex("[+0-9 ()\\-./]+")
-    private val queryCoordinates = Regex("^\\s*(-?\\d{1,3}(?:\\.\\d+)?)\\s*,\\s*(-?\\d{1,3}(?:\\.\\d+)?)")
     private val mailbox = Regex("[A-Za-z0-9._%+\\-]{1,64}@[A-Za-z0-9.\\-]{1,190}\\.[A-Za-z]{2,24}")
 
     fun decide(raw: String): NavigationDecision {
@@ -72,31 +72,13 @@ object WebNavigationPolicy {
             "http" -> web(text, upgrade = true)
             "tel" -> rest?.let(::dial) ?: block(BlockReason.MALFORMED)
             "mailto" -> rest?.let(::mail) ?: block(BlockReason.MALFORMED)
-            "geo" -> rest?.let(::geo) ?: block(BlockReason.MALFORMED)
+            "geo" -> geo(text)
             else -> block(BlockReason.UNSAFE_SCHEME)
         }
     }
 
-    /** `%XX` decoding only: unlike form decoding, a `+` stays a `+` (it starts a phone number). */
-    private fun percentDecoded(text: String): String? {
-        if ('%' !in text) return text
-        val bytes = java.io.ByteArrayOutputStream(text.length)
-        var i = 0
-        while (i < text.length) {
-            val c = text[i]
-            if (c == '%') {
-                if (i + 2 >= text.length) return null
-                val value = text.substring(i + 1, i + 3).toIntOrNull(16) ?: return null
-                bytes.write(value)
-                i += 3
-            } else {
-                bytes.write(c.toString().toByteArray(Charsets.UTF_8))
-                i++
-            }
-        }
-        val decoded = bytes.toString(Charsets.UTF_8.name())
-        return decoded.takeUnless { value -> value.any { it.isISOControl() } }
-    }
+    private fun percentDecoded(text: String): String? =
+        PercentEncoding.decode(text)?.takeUnless { value -> '%' in text && value.any { it.isISOControl() } }
 
     private fun web(text: String, upgrade: Boolean): NavigationDecision {
         val uri = try {
@@ -224,29 +206,10 @@ object WebNavigationPolicy {
         return NavigationDecision.Confirm(ExternalAction.Mail(address))
     }
 
-    private fun geo(rest: String): NavigationDecision {
-        val parts = rest.substringBefore('?').substringBefore(';').split(',')
-        if (parts.size !in 2..3) return block(BlockReason.MALFORMED)
-        var latitude = parts[0].trim().toDoubleOrNull()
-        var longitude = parts[1].trim().toDoubleOrNull()
-        // `geo:0,0?q=lat,lon(label)` is the usual way to name a point by the query alone.
-        if (latitude == 0.0 && longitude == 0.0) {
-            val named = queryPoint(rest.substringAfter('?', ""))
-            latitude = named?.first
-            longitude = named?.second
-        }
-        val valid = latitude != null && longitude != null && latitude.isFinite() && longitude.isFinite() &&
-            latitude in -90.0..90.0 && longitude in -180.0..180.0
-        if (!valid) return block(BlockReason.MALFORMED)
-        return NavigationDecision.Confirm(ExternalAction.UseAsDestination(latitude!!, longitude!!))
-    }
-
-    private fun queryPoint(query: String): Pair<Double, Double>? {
-        val q = query.split('&').firstOrNull { it.startsWith("q=") }?.removePrefix("q=") ?: return null
-        val match = queryCoordinates.find(q) ?: return null
-        val latitude = match.groupValues[1].toDoubleOrNull() ?: return null
-        val longitude = match.groupValues[2].toDoubleOrNull() ?: return null
-        return latitude to longitude
+    /** Only a point: an address is not something a page may put in the search. */
+    private fun geo(link: String): NavigationDecision {
+        val point = GeoLink.parse(link) as? GeoLink.Point ?: return block(BlockReason.MALFORMED)
+        return NavigationDecision.Confirm(ExternalAction.UseAsDestination(point.latitude, point.longitude))
     }
 
     private fun block(reason: BlockReason) = NavigationDecision.Block(reason)

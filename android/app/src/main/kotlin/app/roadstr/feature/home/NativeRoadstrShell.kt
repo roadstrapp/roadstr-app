@@ -69,6 +69,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.roadstr.R
 import app.roadstr.core.intent.NativeExternalDestinationRequest
+import app.roadstr.core.intent.NativeExternalRequest
+import app.roadstr.core.intent.NativeExternalSearchRequest
 import app.roadstr.core.geo.GeoPoint
 import app.roadstr.core.network.SearchResponsePoint
 import app.roadstr.feature.saved.NativeSavedPlacesStatus
@@ -403,8 +405,8 @@ fun NativeRoadstrShell(
     /** Process-owned transit guidance; when present it advances outside the Compose lifecycle. */
     transitNavigationHostSession: NativeTransitNavigationSession? = null,
     /** Latest explicit JSON destination delivered by the Android launcher. */
-    externalDestinationRequest: NativeExternalDestinationRequest? = null,
-    onExternalDestinationConsumed: (Long) -> Unit = {},
+    externalRequest: NativeExternalRequest? = null,
+    onExternalRequestConsumed: (Long) -> Unit = {},
 ) {
     val settingsSession = remember(initialSettings) { NativeSettingsSession(initialSettings) }
     val settingsState by settingsSession.state.collectAsState()
@@ -1325,50 +1327,6 @@ fun NativeRoadstrShell(
             null
         }
         var dismissedZtlWarning by rememberSaveable { mutableStateOf<String?>(null) }
-        LaunchedEffect(externalDestinationRequest?.revision, journeyCoordinator) {
-            val request = externalDestinationRequest ?: return@LaunchedEffect
-            val coordinator = journeyCoordinator ?: return@LaunchedEffect
-
-            // An explicit hand-off means “take me here”. Close transient surfaces so the route
-            // planner is visible even when Roadstr was already alive under singleTop.
-            offlinePackagesVisible = false
-            webPanelVisible = false
-            if (browserState.open) webBrowser?.close()
-            parkingPanelVisible = false
-            historyVisible = false
-            savedRoutesVisible = false
-            contextMenuPoint = null
-            bunkerDialogVisible = false
-            nwcDialogVisible = false
-            routingKeyPrompt = null
-            if (settingsState.status != NativeSettingsStatus.Hidden) {
-                settingsSession.hide(settingsState.revision)
-            }
-            if (profileState.status != app.roadstr.feature.profile.NativeProfileStatus.Hidden) {
-                profileSession.hide(profileState.revision)
-            }
-            if (placeState.status != app.roadstr.feature.place.NativePlaceUiStatus.Hidden) {
-                placeSession.hide(placeState.revision)
-            }
-            if (savedPlacesState.status != app.roadstr.feature.saved.NativeSavedPlacesStatus.Hidden) {
-                savedPlacesSession.hide(savedPlacesState.revision)
-            }
-
-            val destination = request.destination
-            val point = SearchResponsePoint(destination.latitude, destination.longitude)
-            val accepted = if (gpsSearchPoint == null) {
-                coordinator.selectDestination(destination.label, point, null, myLocationLabel)
-            } else {
-                coordinator.selectDestinationAndCalculate(
-                    label = destination.label,
-                    point = point,
-                    gpsPoint = gpsSearchPoint,
-                    myLocationLabel = myLocationLabel,
-                    avoidUnpavedRoads = settingsState.values.avoidUnpavedRoads,
-                )
-            }
-            if (accepted) onExternalDestinationConsumed(request.revision)
-        }
         // Screen-wake and brightness-floor policy, same as the Flutter map screens.
         val wantsScreenOn = settingsState.values.keepScreenOnAlways ||
             ((activeNavigationState.active || transitNavigationState.active) && settingsState.values.keepScreenOn)
@@ -1775,6 +1733,79 @@ fun NativeRoadstrShell(
         }
         val onboardingSession = remember { NativeOnboardingSession() }
         val onboardingState by onboardingSession.state.collectAsState()
+        // What another app handed over takes the screen: close whatever would cover the planner or the
+        // search, also when Roadstr was already alive under singleTop.
+        val closeTransientSurfaces: () -> Unit = {
+            offlinePackagesVisible = false
+            webPanelVisible = false
+            if (browserState.open) webBrowser?.close()
+            parkingPanelVisible = false
+            historyVisible = false
+            savedRoutesVisible = false
+            contextMenuPoint = null
+            bunkerDialogVisible = false
+            nwcDialogVisible = false
+            routingKeyPrompt = null
+            journeyVisible = false
+            journeyCatalogVisible = false
+            if (settingsState.status != NativeSettingsStatus.Hidden) {
+                settingsSession.hide(settingsState.revision)
+            }
+            if (profileState.status != app.roadstr.feature.profile.NativeProfileStatus.Hidden) {
+                profileSession.hide(profileState.revision)
+            }
+            if (placeState.status != app.roadstr.feature.place.NativePlaceUiStatus.Hidden) {
+                placeSession.hide(placeState.revision)
+            }
+            if (savedPlacesState.status != app.roadstr.feature.saved.NativeSavedPlacesStatus.Hidden) {
+                savedPlacesSession.hide(savedPlacesState.revision)
+            }
+        }
+        val takeExternalDestination: (NativeExternalDestinationRequest) -> Unit = take@{ request ->
+            val coordinator = journeyCoordinator ?: return@take
+            closeTransientSurfaces()
+            val destination = request.destination
+            val point = SearchResponsePoint(destination.latitude, destination.longitude)
+            // During a trip a confirmed link opens the planner, as a search result does.
+            val accepted = if (gpsSearchPoint == null || (request.confirm && activeNavigationState.active)) {
+                coordinator.selectDestination(destination.label, point, gpsSearchPoint, myLocationLabel)
+            } else {
+                coordinator.selectDestinationAndCalculate(
+                    label = destination.label,
+                    point = point,
+                    gpsPoint = gpsSearchPoint,
+                    myLocationLabel = myLocationLabel,
+                    avoidUnpavedRoads = settingsState.values.avoidUnpavedRoads,
+                )
+            }
+            // A link that was answered is answered, whatever became of the route.
+            if (accepted || request.confirm) onExternalRequestConsumed(request.revision)
+        }
+        // A link that opens Roadstr for the first time waits for the end of the introduction.
+        val shellReady = onboardingState.status == app.roadstr.feature.onboarding.NativeStartupGateStatus.Ready
+        LaunchedEffect(externalRequest?.revision, journeyCoordinator, shellReady) {
+            when (val request = externalRequest) {
+                null -> Unit
+                // An explicit hand-off means “take me here”.
+                is NativeExternalDestinationRequest -> if (!request.confirm) takeExternalDestination(request)
+                is NativeExternalSearchRequest -> {
+                    val coordinator = journeyCoordinator
+                    if (coordinator != null && shellReady) {
+                        closeTransientSurfaces()
+                        // The sheet of a route still being chosen would cover the results.
+                        if (routePlanningState.status != NativeRoutePlanningStatus.Hidden ||
+                            (transitUiState.status != app.roadstr.feature.transit.NativeTransitUiStatus.Hidden &&
+                                transitNavigationState.stage == NativeTransitNavigationStage.Ended)
+                        ) {
+                            coordinator.cancelRoute()
+                        }
+                        coordinator.openSearch(gpsSearchPoint != null)
+                        coordinator.submitSearch(request.query, gpsSearchPoint)
+                        onExternalRequestConsumed(request.revision)
+                    }
+                }
+            }
+        }
         LaunchedEffect(onboardingSession) {
             onboardingSession.begin(
                 revision = 0L,
@@ -4006,6 +4037,34 @@ fun NativeRoadstrShell(
                         dismissButton = {
                             TextButton(onClick = dismissBunkerDialog, enabled = !bunkerBusy) {
                                 androidx.compose.material3.Text(stringResource(R.string.native_route_cancel))
+                            }
+                        },
+                    )
+                }
+                val linkedPlace = (externalRequest as? NativeExternalDestinationRequest)?.takeIf { it.confirm }
+                if (linkedPlace != null && shellReady) {
+                    val place = linkedPlace.destination
+                    val coordinates =
+                        String.format(java.util.Locale.ROOT, "%.5f, %.5f", place.latitude, place.longitude)
+                    AlertDialog(
+                        onDismissRequest = { onExternalRequestConsumed(linkedPlace.revision) },
+                        title = {
+                            androidx.compose.material3.Text(stringResource(R.string.native_browser_confirm_geo))
+                        },
+                        text = {
+                            // The label is the other app's word; the coordinates are where it really is.
+                            androidx.compose.material3.Text(
+                                if (place.label == coordinates) coordinates else "${place.label}\n$coordinates",
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = { takeExternalDestination(linkedPlace) }) {
+                                androidx.compose.material3.Text(stringResource(R.string.native_browser_confirm_yes))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { onExternalRequestConsumed(linkedPlace.revision) }) {
+                                androidx.compose.material3.Text(stringResource(R.string.native_browser_confirm_no))
                             }
                         },
                     )

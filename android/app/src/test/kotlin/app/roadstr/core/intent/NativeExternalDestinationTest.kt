@@ -78,8 +78,31 @@ class NativeExternalDestinationTest {
         ))
         val second = inbox.requests.value!!
         assertTrue(second.revision > first.revision)
-        assertEquals("Second", second.destination.label)
+        assertEquals("Second", (second as NativeExternalDestinationRequest).destination.label)
+        assertFalse(second.confirm)
         assertTrue(inbox.consume(second.revision))
         assertNull(inbox.requests.value)
+    }
+
+    @Test
+    fun `a geo link waits for a confirmation and an address becomes a search`() {
+        val inbox = NativeExternalDestinationInbox()
+        assertTrue(inbox.offerGeoLink("geo:0,0?q=45.44,10.99(Verde)"))
+        val place = inbox.requests.value as NativeExternalDestinationRequest
+        assertEquals(NativeExternalDestination("Verde", 45.44, 10.99), place.destination)
+        assertTrue(place.confirm)
+
+        assertTrue(inbox.offerGeoLink("geo:45.44,10.99"))
+        assertEquals("45.44000, 10.99000", (inbox.requests.value as NativeExternalDestinationRequest).destination.label)
+
+        assertTrue(inbox.offerGeoLink("geo:0,0?q=Via%20Roma%205"))
+        val search = inbox.requests.value as NativeExternalSearchRequest
+        assertEquals("Via Roma 5", search.query)
+        assertTrue(search.revision > place.revision)
+
+        // What cannot be read leaves the last request as it is.
+        assertFalse(inbox.offerGeoLink("geo:0,0"))
+        assertFalse(inbox.offerGeoLink(null))
+        assertEquals(search, inbox.requests.value)
     }
 }

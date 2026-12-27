@@ -45,3 +45,16 @@ quando una di queste condizioni non è rispettata:
 
 Roadstr non dichiara un intent filter `ACTION_SEND`: l'integrazione resta esplicita e l'app non
 compare come destinazione globale per qualsiasi condivisione Android.
+
+## Link `geo:`
+
+Per aprire un luogo senza un'integrazione dedicata basta un `ACTION_VIEW` con un URI `geo:`, come fanno
+calendari, rubriche e messenger:
+
+- `geo:lat,lon` e `geo:0,0?q=lat,lon(etichetta)`: Roadstr mostra etichetta e coordinate e chiede conferma
+  prima di usarle come destinazione;
+- `geo:0,0?q=indirizzo`: l'indirizzo viene cercato e l'utente sceglie il risultato.
+
+Il link è ricevuto da `OpenLocationActivity`, che lo passa al task di Roadstr già aperto. Il filtro non ha la
+categoria `BROWSABLE`: una pagina web non può aprirlo. Etichetta e indirizzo sono limitati a 200 caratteri, senza
+caratteri di controllo o invisibili; un link senza un luogo leggibile viene rifiutato con un avviso.

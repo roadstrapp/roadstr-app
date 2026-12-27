@@ -86,6 +86,21 @@
             <!-- Tankful sends its bounded destination JSON to this launcher explicitly. Keep
                  ACTION_SEND out of an intent-filter: Roadstr must not become a global share target. -->
         </activity>
+        <!-- The geo: links of other apps (calendar, contacts, messengers). It passes them to the activity
+             above and closes. Not BROWSABLE: a web page must not be able to open it. -->
+        <activity
+            android:name=".startup.OpenLocationActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
+        </activity>
         <!-- Dormant Compose packaging canary. It has no external intent filter
              and no production code launches it. -->
         <activity

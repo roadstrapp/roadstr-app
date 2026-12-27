@@ -2,12 +2,13 @@ package app.roadstr.core.intent
 
 import com.squareup.moshi.JsonReader
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okio.Buffer
 
-/** A destination supplied explicitly by another app, never by an implicit share target. */
+/** A destination supplied by another app. */
 data class NativeExternalDestination(
     val label: String,
     val latitude: Double,
@@ -15,10 +16,22 @@ data class NativeExternalDestination(
 )
 
 /** Monotonic identity lets Compose consume the same coordinates more than once on separate sends. */
+sealed interface NativeExternalRequest {
+    val revision: Long
+}
+
 data class NativeExternalDestinationRequest(
-    val revision: Long,
+    override val revision: Long,
     val destination: NativeExternalDestination,
-)
+    /** True for a `geo:` link, which any app can send: the person is asked before it is used. */
+    val confirm: Boolean = false,
+) : NativeExternalRequest
+
+/** An address without coordinates: it is searched, and the person picks the result. */
+data class NativeExternalSearchRequest(
+    override val revision: Long,
+    val query: String,
+) : NativeExternalRequest
 
 /**
  * The small Android inter-app contract used by Tankful.
@@ -97,18 +110,33 @@ object NativeExternalDestinationProtocol {
 /** A one-item, latest-wins inbox for cold-start and singleTop Intent delivery. */
 class NativeExternalDestinationInbox {
     private val lock = Any()
-    private val mutableRequests = MutableStateFlow<NativeExternalDestinationRequest?>(null)
+    private val mutableRequests = MutableStateFlow<NativeExternalRequest?>(null)
     private var revision = 0L
 
-    val requests: StateFlow<NativeExternalDestinationRequest?> = mutableRequests.asStateFlow()
+    val requests: StateFlow<NativeExternalRequest?> = mutableRequests.asStateFlow()
 
     fun offer(action: String?, mimeType: String?, payload: String?): Boolean {
         val destination = NativeExternalDestinationProtocol.decode(action, mimeType, payload) ?: return false
-        synchronized(lock) {
-            revision = if (revision == Long.MAX_VALUE) 1L else revision + 1L
-            mutableRequests.value = NativeExternalDestinationRequest(revision, destination)
+        publish { NativeExternalDestinationRequest(it, destination) }
+        return true
+    }
+
+    /** A `geo:` link received with ACTION_VIEW. */
+    fun offerGeoLink(link: String?): Boolean {
+        when (val geo = GeoLink.parse(link) ?: return false) {
+            is GeoLink.Address -> publish { NativeExternalSearchRequest(it, geo.text) }
+            is GeoLink.Point -> {
+                val label = geo.label ?: String.format(Locale.ROOT, "%.5f, %.5f", geo.latitude, geo.longitude)
+                val destination = NativeExternalDestination(label, geo.latitude, geo.longitude)
+                publish { NativeExternalDestinationRequest(it, destination, confirm = true) }
+            }
         }
         return true
+    }
+
+    private fun publish(request: (Long) -> NativeExternalRequest) = synchronized(lock) {
+        revision = if (revision == Long.MAX_VALUE) 1L else revision + 1L
+        mutableRequests.value = request(revision)
     }
 
     fun consume(requestRevision: Long): Boolean = synchronized(lock) {

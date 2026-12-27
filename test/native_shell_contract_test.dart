@@ -71,6 +71,15 @@ void main() {
     expect(canary!.group(0), contains('android:exported="false"'));
     expect(canary.group(0), contains('android:excludeFromRecents="true"'));
     expect(canary.group(0), isNot(contains('intent-filter')));
+    // The geo: links of other apps go through their own activity, which web pages cannot open.
+    final location = RegExp(
+      r'<activity\s+android:name="\.startup\.OpenLocationActivity"[\s\S]*?</activity>',
+    ).firstMatch(xml);
+    expect(location, isNotNull);
+    expect(location!.group(0), contains('android.intent.action.VIEW'));
+    expect(location.group(0), contains('android.intent.category.DEFAULT'));
+    expect(location.group(0), contains('android:scheme="geo"'));
+    expect(xml, isNot(contains('android.intent.category.BROWSABLE')));
     expect(xml, contains('android:name="\${applicationName}"'));
     expect(xml, contains('android:allowBackup="false"'));
     expect(xml, contains('android:usesCleartextTraffic="false"'));

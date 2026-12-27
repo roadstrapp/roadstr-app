@@ -393,7 +393,11 @@ open class NativeRoadTestActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        acceptExternalDestination(intent)
+        // A rotation, or a return from the recents list, starts the Activity with the intent it already
+        // had: a place that was dealt with must not come back.
+        val fromHistory = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        val alreadyHandled = savedInstanceState?.getBoolean(STATE_DESTINATION_PENDING)?.not() ?: fromHistory
+        if (!alreadyHandled) acceptExternalDestination(intent)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             setRecentsScreenshotEnabled(false)
@@ -409,8 +413,19 @@ open class NativeRoadTestActivity : ComponentActivity() {
         acceptExternalDestination(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_DESTINATION_PENDING, externalDestinationInbox.requests.value != null)
+    }
+
     private fun acceptExternalDestination(intent: Intent?) {
         intent ?: return
+        if (intent.action == Intent.ACTION_VIEW) {
+            val accepted = externalDestinationInbox.offerGeoLink(intent.dataString)
+            if (!accepted) Toast.makeText(this, R.string.native_websearch_rej_invalid, Toast.LENGTH_LONG).show()
+            debugDiagnostic("RoadstrDestination", "geo link ${if (accepted) "accepted" else "rejected"}")
+            return
+        }
         val payload = intent.getStringExtra(Intent.EXTRA_TEXT)
         val accepted = externalDestinationInbox.offer(
             action = intent.action,
@@ -472,7 +487,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
                 synchronizeJourney()
             }
         }
-        val externalDestinationRequest by externalDestinationInbox.requests.collectAsStateWithLifecycle()
+        val externalRequest by externalDestinationInbox.requests.collectAsStateWithLifecycle()
         val speechTranscript by searchSpeechTranscript.collectAsStateWithLifecycle()
         NativeRoadstrShell(
             mode = shellMode,
@@ -548,8 +563,8 @@ open class NativeRoadTestActivity : ComponentActivity() {
             mesh = meshBridge,
             navigationHost = runtime.host,
             transitNavigationHostSession = runtime.transitSession,
-            externalDestinationRequest = externalDestinationRequest,
-            onExternalDestinationConsumed = {
+            externalRequest = externalRequest,
+            onExternalRequestConsumed = {
                 val consumed = externalDestinationInbox.consume(it)
                 debugDiagnostic("RoadstrDestination", "destination delivered to planner; consumed=$consumed")
             },
@@ -920,6 +935,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
 
     private companion object {
         const val WEB_SEARCH_KEY = "settings"
+        const val STATE_DESTINATION_PENDING = "external_destination_pending"
         const val OFFLINE_SPEECH_PACKAGE = "app.offlinespeechtotext"
 
         /** An Android package name, as reported by the signer app. */
