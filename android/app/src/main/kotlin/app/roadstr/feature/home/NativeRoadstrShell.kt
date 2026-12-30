@@ -968,9 +968,9 @@ fun NativeRoadstrShell(
         }
         val placeSession = remember { NativePlaceSession() }
         val placeState by placeSession.state.collectAsState()
-        val showSearchPlace: (String, String?, SearchResponsePoint) -> Unit = { label, address, point ->
+        val showSearchPlace: (String, String?, SearchResponsePoint, String?) -> Unit = { label, address, point, openingHours ->
             val revision = placeSession.state.value.revision.coerceAtLeast(0L) + 1L
-            if (placeSession.begin(revision, point, address = address ?: label)) {
+            if (placeSession.begin(revision, point, address = address, name = label)) {
                 journeyCoordinator?.closeSearchForPlace()
                 // First reveal the spatial relationship with the current fix,
                 // then land smoothly on the selected POI above its place card.
@@ -996,8 +996,11 @@ fun NativeRoadstrShell(
                     placeSession.submit(
                         revision = revision,
                         article = article,
-                        address = address ?: label,
+                        address = address,
                         wikiQuery = label,
+                        openingHours = openingHours,
+                        closedOnArrival = journeyCoordinator
+                            ?.closedOnArrival(openingHours, point, gpsSearchPoint) ?: { false },
                     )
                 }
             }
@@ -2305,7 +2308,7 @@ fun NativeRoadstrShell(
                                 if (activeNavigationState.active) {
                                     journeyCoordinator?.selectDestination(place.label, point, gpsSearchPoint, myLocationLabel)
                                 } else {
-                                    showSearchPlace(place.label, place.address, point)
+                                    showSearchPlace(place.label, place.address, point, null)
                                 }
                             }
                         },
@@ -2398,7 +2401,7 @@ fun NativeRoadstrShell(
                     if (activeNavigationState.active) {
                         journeyCoordinator?.selectDestination(label, position, gpsSearchPoint, myLocationLabel)
                     } else {
-                        showSearchPlace(label, address, position)
+                        showSearchPlace(label, address, position, null)
                     }
                 }
                 NativeSearchOverlay(
@@ -2470,7 +2473,7 @@ fun NativeRoadstrShell(
                             )
                             journeyCoordinator?.selectDestination(result, gpsSearchPoint, myLocationLabel)
                         } else {
-                            showSearchPlace(result.title, result.subtitle, result.position)
+                            showSearchPlace(result.title, result.subtitle, result.position, result.openingHours)
                         }
                     },
                     onSelectFavorite = { favorite ->
@@ -2482,7 +2485,7 @@ fun NativeRoadstrShell(
                                 history.fullLabel, history.position, gpsSearchPoint, myLocationLabel,
                             )
                         } else {
-                            showSearchPlace(history.title, history.subtitle, history.position)
+                            showSearchPlace(history.title, history.subtitle, history.position, null)
                         }
                     },
                     onClearHistory = {

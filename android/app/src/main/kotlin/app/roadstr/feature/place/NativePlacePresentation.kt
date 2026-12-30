@@ -160,6 +160,7 @@ class NativePlaceSession(
     private var revision = NativePlaceUiSnapshot.NO_PLACE_REVISION
     private var nowOverride: LocalDateTime? = now
     private var rawOpeningHours: String? = null
+    private var name: String? = null
     private var closedOnArrival: (LocalDateTime) -> Boolean = { false }
 
     val state: StateFlow<NativePlaceUiSnapshot> = _state.asStateFlow()
@@ -168,18 +169,21 @@ class NativePlaceSession(
         revision: Long,
         point: SearchResponsePoint,
         address: String? = null,
+        /** What the user picked, when it is known; it stays the title of the card. */
+        name: String? = null,
     ): Boolean = synchronized(lock) {
         require(revision >= 0) { "Place revision must be non-negative" }
         requireValidPoint(point)
         if (revision <= this.revision) return false
         this.revision = revision
         rawOpeningHours = null
+        this.name = NativePlacePresenter.cleanAddress(name)
         val safeAddress = NativePlacePresenter.cleanAddress(address)
         _state.value = NativePlaceUiSnapshot(
             revision = revision,
             status = NativePlaceUiStatus.Loading,
             point = point,
-            title = safeAddress,
+            title = this.name ?: safeAddress,
             address = safeAddress,
             article = null,
             details = null,
@@ -211,7 +215,7 @@ class NativePlaceSession(
             revision = revision,
             status = NativePlaceUiStatus.Ready,
             point = point,
-            title = NativePlacePresenter.title(point, safeAddress, safeArticle, details),
+            title = name ?: NativePlacePresenter.title(point, safeAddress, safeArticle, details),
             address = safeAddress,
             article = safeArticle,
             details = details,

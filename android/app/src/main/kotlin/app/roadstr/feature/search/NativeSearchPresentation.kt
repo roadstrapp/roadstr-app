@@ -127,6 +127,7 @@ data class NativeSearchResultPresentation(
     val position: SearchResponsePoint,
     val transitStop: TransitStopReference? = null,
     val openingWarning: OpeningWarning? = null,
+    val openingHours: String? = null,
 )
 
 data class NativeSearchFavoritePresentation(
@@ -232,6 +233,7 @@ object NativeSearchPresenter {
             position = value.position,
             transitStop = value.transitStop,
             openingWarning = value.openingWarning,
+            openingHours = value.openingHours,
         )
     }
 

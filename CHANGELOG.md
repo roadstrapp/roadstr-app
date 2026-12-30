@@ -22,6 +22,7 @@ there".
 ### Fixed
 
 - The Bitcoin label of a place never appeared: it was read from `payment:bitcoin`, which OpenStreetMap no longer uses.
+- The card of a place picked from a search by name showed only its kind ("Café"). It shows the name again.
 - An address with a kind of place in the street's name ("Via della Stazione 4", "Station Road 5") is searched as an address.
 - Opening hours with a public-holiday rule (`PH off`) were always "unknown". They are now used, except on common holidays.
 

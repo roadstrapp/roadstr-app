@@ -143,6 +143,20 @@ class NativePlacePresentationTest {
     }
 
     @Test
+    fun `the name picked in the search stays the title and the hours warn about the arrival`() {
+        val session = NativePlaceSession()
+        val point = SearchResponsePoint(46.0, 8.95)
+        assertTrue(session.begin(1, point, address = "Café", name = "Mauri"))
+        assertEquals("Mauri", session.state.value.title)
+        assertTrue(session.submit(1, address = "Café", openingHours = "Mo-Su 08:00-18:00", closedOnArrival = { true }))
+        assertEquals("Mauri", session.state.value.title)
+        assertEquals("Café", session.state.value.address)
+        assertEquals(true, session.state.value.opening?.closedOnArrival)
+        assertTrue(session.begin(2, point, address = "Via Roma 1"))
+        assertEquals("Via Roma 1", session.state.value.title)
+    }
+
+    @Test
     fun `hide invalidates late callbacks and retains monotonic fence`() {
         val session = NativePlaceSession(monday, Locale.ENGLISH)
         assertTrue(session.begin(5, point))
