@@ -33,6 +33,6 @@ in: w, we, na
 near: w pobliżu, blisko, niedaleko, obok, koło, przy, naprzeciwko
 near_dest: w pobliżu celu, blisko celu, przy celu, w pobliżu miejsca docelowego, na miejscu docelowym, przy miejscu docelowym
 route: wzdłuż trasy, na trasie, po drodze, wzdłuż drogi, na mojej trasie, podczas podróży
-filler: i, z, ze, do, dla, który, która, które, gdzie, szukam, znajdź, chcę, potrzebuję, dobry, dobra, dobre, najlepszy, najlepsza, tani, tanie, jest, czy, jakiś, jakaś
+filler: i, z, ze, do, dla, który, która, które, gdzie, chcę, potrzebuję, dobry, dobra, dobre, najlepszy, najlepsza, tani, tanie, jest, czy, jakiś, jakaś
 """
 }

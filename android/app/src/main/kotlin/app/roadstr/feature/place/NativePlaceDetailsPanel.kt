@@ -219,6 +219,13 @@ private fun PlaceHeader(snapshot: NativePlaceUiSnapshot) {
     snapshot.opening?.let { opening ->
         Spacer(modifier = Modifier.height(6.dp))
         PlaceOpeningBadge(opening)
+        if (opening.closedOnArrival) {
+            Text(
+                text = "◷ " + androidx.compose.ui.res.stringResource(R.string.native_opening_closed_on_arrival),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
 

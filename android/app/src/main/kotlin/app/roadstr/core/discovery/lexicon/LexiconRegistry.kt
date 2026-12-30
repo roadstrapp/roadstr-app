@@ -46,18 +46,21 @@ object LexiconRegistry {
         return if (language in sources) language else "en"
     }
 
-    /** The vocabulary of [tag]'s language followed by the English one. */
+    /** The vocabulary of [tag]'s language, then the English one, then the words for Bitcoin payments. */
     fun forLocale(tag: String): Lexicon {
         val language = languageOf(tag)
         return merged.getOrPut(language) {
-            val primary = ownLexicon(language)
-            if (language == "en") primary else Lexicon.merged(language, primary, ownLexicon("en"))
+            val words = ownLexicon(language)
+            val primary = if (language == "en") words else Lexicon.merged(language, words, ownLexicon("en"))
+            val payments = LexiconParser.parse("payments $language", LexiconPayments.textFor(language))
+            Lexicon.merged(language, primary, Lexicon(language, payments))
         }
     }
 
     /** Only the vocabulary of [language], for coverage checks. */
     fun ownLexicon(language: String): Lexicon = own.getOrPut(language) {
-        val text = requireNotNull(sources[language]) { "No vocabulary for $language" }
+        val text = requireNotNull(sources[language]) { "No vocabulary for $language" } +
+            "\n" + LexiconRequests.textFor(language)
         Lexicon(language, LexiconParser.parse("lexicon $language", text))
     }
 }

@@ -14,7 +14,7 @@ data class TagMatch(
     }
 
     private companion object {
-        val KEY = Regex("^[a-z][a-z0-9_:]{0,40}$")
+        val KEY = Regex("^[a-z][A-Za-z0-9_:]{0,40}$")
         val VALUE = Regex("^[A-Za-z0-9_:/;. -]{1,40}$")
         val REGEX = Regex("^[A-Za-z0-9_|^$()/;.-]{1,80}$")
     }
@@ -71,6 +71,8 @@ enum class PlaceCategory(
     ),
     HARDWARE("🔧", listOf(listOf(tag("shop", "hardware", "doityourself")))),
     BOOKS("📚", listOf(listOf(tag("shop", "books"))), setOf(CategoryGroup.SHOPPING)),
+    TOBACCO("🚬", listOf(listOf(tag("shop", "tobacco")))),
+    STATIONERY("✏️", listOf(listOf(tag("shop", "stationery")))),
     FLORIST("💐", listOf(listOf(tag("shop", "florist")))),
     BICYCLE_SHOP("🚲", listOf(listOf(tag("shop", "bicycle"))), setOf(CategoryGroup.SHOPPING)),
     MALL("🛍️", listOf(listOf(tag("shop", "mall"))), setOf(CategoryGroup.SHOPPING)),
@@ -132,6 +134,8 @@ enum class PlaceAttribute(
     val values: Set<String>,
     val impliedGroup: CategoryGroup? = null,
     val impliedCategory: PlaceCategory? = null,
+    /** A way of paying: any kind of place may take it, and a place without the tag is not a match. */
+    val payment: Boolean = false,
 ) {
     VEGAN("diet:vegan", setOf("yes", "only"), impliedGroup = CategoryGroup.EAT),
     VEGETARIAN("diet:vegetarian", setOf("yes", "only"), impliedGroup = CategoryGroup.EAT),
@@ -141,6 +145,7 @@ enum class PlaceAttribute(
     OUTDOOR_SEATING("outdoor_seating", setOf("yes")),
     WHEELCHAIR("wheelchair", setOf("yes", "designated")),
     WIFI("internet_access", setOf("wlan", "wifi", "yes")),
+    DOGS("dog", setOf("yes", "leashed")),
     TAKEAWAY("takeaway", setOf("yes", "only")),
     DELIVERY("delivery", setOf("yes", "only")),
     DRIVE_THROUGH("drive_through", setOf("yes")),
@@ -148,6 +153,10 @@ enum class PlaceAttribute(
     CNG("fuel:cng", setOf("yes"), impliedCategory = PlaceCategory.FUEL),
     DIESEL("fuel:diesel", setOf("yes"), impliedCategory = PlaceCategory.FUEL),
     OPEN_24_7("opening_hours", setOf("24/7")),
+
+    /** The currency code OpenStreetMap uses for Bitcoin; `payment:bitcoin` is no longer in use there. */
+    BITCOIN("currency:XBT", setOf("yes"), payment = true),
+    LIGHTNING("payment:lightning", setOf("yes"), payment = true),
     ;
 
     /** The tag that decides a place does *not* have this property. */

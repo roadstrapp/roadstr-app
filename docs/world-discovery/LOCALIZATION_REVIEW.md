@@ -19,6 +19,12 @@ A search for a category a core language does not list (for example "bakery" or "
 understood in that language unless the English word is typed; the ordinary search then runs, so
 nothing breaks, it just is not interpreted.
 
+The words for Bitcoin and Lightning are the same everywhere and live once in `LexiconPayments.kt`,
+together with each language's words for "accepts" and "pay with". Commands, stops, arrival, days and
+everyday needs are in `LexiconRequests.kt` (seven full languages) and `LexiconRequestsCore.kt` (the other
+twenty); the words around hours and distances are in `QuantityReader.kt`. None had a native review. To add a way of saying something, put the
+request in `android/app/src/test/resources/discovery/requests.tsv` first, then the missing building block.
+
 ### Priorities for a native review
 
 1. **Scripts without spaces or with their own tokenisation:** ja, zh (particles such as の / 的, no word boundaries), then el, bg, ru. They use the project's own Unicode normaliser (D-04); the parser tests cover a handful of phrases each.

@@ -42,10 +42,10 @@ class OverpassDiscoveryQueryTest {
     }
 
     @Test
-    fun `a corridor needs two to twenty four points and a sane buffer`() {
+    fun `a corridor needs two to sixty points and a sane buffer`() {
         val a = GeoPoint(45.0, 9.0)
         val b = GeoPoint(45.1, 9.1)
-        for (bad in listOf({ SearchArea.Corridor(listOf(a), 500) }, { SearchArea.Corridor(List(25) { a }, 500) },
+        for (bad in listOf({ SearchArea.Corridor(listOf(a), 500) }, { SearchArea.Corridor(List(61) { a }, 500) },
             { SearchArea.Corridor(listOf(a, b), 50) }, { SearchArea.Corridor(listOf(a, b), 9_000) })) {
             assertTrue(runCatching { bad() }.isFailure)
         }
@@ -141,5 +141,15 @@ class OverpassDiscoveryQueryTest {
         assertFalse(runCatching { SearchArea.Box(46.0, 9.0, 45.0, 10.0) }.isSuccess)
         assertFalse(runCatching { SearchArea.AdminArea(0, center, SearchArea.Circle(center, 1_000)) }.isSuccess)
         assertFalse(runCatching { SearchArea.Circle(GeoPoint(Double.NaN, 9.0), 1_000).let { OverpassDiscoveryQuery.build(listOf(PlaceCategory.BANK), emptySet(), emptySet(), it) } }.isSuccess)
+    }
+
+    @Test
+    fun `a way of paying uses the tags OpenStreetMap has and needs no category`() {
+        val area = SearchArea.Circle(center, 3_000)
+        val cafe = OverpassDiscoveryQuery.build(listOf(PlaceCategory.CAFE), setOf(PlaceAttribute.LIGHTNING), emptySet(), area)
+        assertTrue(cafe, cafe.contains("[\"payment:lightning\"=\"yes\"]"))
+        val any = OverpassDiscoveryQuery.build(emptyList(), setOf(PlaceAttribute.BITCOIN), emptySet(), area)
+        assertTrue(any, any.contains("(nwr[\"currency:XBT\"=\"yes\"](around:3000,"))
+        assertFalse(runCatching { OverpassDiscoveryQuery.build(emptyList(), setOf(PlaceAttribute.VEGAN), emptySet(), area) }.isSuccess)
     }
 }

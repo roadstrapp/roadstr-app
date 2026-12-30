@@ -35,6 +35,6 @@ open_now: avatud praegu, praegu avatud, avatud, lahti, praegu lahti, avatud nü�
 near_both: lähedal, kõrval, juures, ligidal
 near_dest: sihtkoha lähedal, sihtkoha juures, sihtpunkti lähedal
 route: marsruudil, marsruudi ääres, teel, tee ääres, sõidu ajal
-filler: ja, koos, jaoks, mis, kus, otsi, otsin, tahan, vajan, hea, parim, odav, on, kas
+filler: ja, koos, jaoks, mis, kus, otsi, tahan, vajan, hea, parim, odav, on, kas
 """
 }

@@ -33,6 +33,6 @@ in: f, fi, fil, fl
 near: qrib, ħdejn, maġenb, viċin, quddiem
 near_dest: qrib id destinazzjoni, ħdejn id destinazzjoni, fid destinazzjoni
 route: matul ir rotta, fit triq, fuq ir rotta, waqt il vjaġġ
-filler: u, ma, għal, li, fejn, sib, qed infittex, nixtieq, għandi bżonn, tajjeb, tajba, l, il, id, ir, is, it, iz, ix
+filler: u, ma, għal, li, fejn, nixtieq, għandi bżonn, tajjeb, tajba, l, il, id, ir, is, it, iz, ix
 """
 }

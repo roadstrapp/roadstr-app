@@ -62,7 +62,7 @@ sealed interface SearchArea {
     }
 
     companion object {
-        const val MAX_CORRIDOR_VERTICES = 24
+        const val MAX_CORRIDOR_VERTICES = 60
         const val MIN_BUFFER_METERS = 100
         const val MAX_BUFFER_METERS = 5_000
         const val MAX_RADIUS_METERS = 50_000

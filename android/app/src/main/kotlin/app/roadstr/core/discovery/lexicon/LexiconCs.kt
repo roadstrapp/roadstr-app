@@ -32,6 +32,6 @@ in: v, ve, na
 near: poblíž, blízko, vedle, v blízkosti, naproti, kolem, u
 near_dest: poblíž cíle, blízko cíle, u cíle, v blízkosti cíle, poblíž mého cíle, v cíli
 route: podél trasy, na trase, cestou, podél cesty, na mé trase, během cesty
-filler: a, s, se, pro, který, která, které, kde, najdi, najít, hledám, chci, potřebuji, dobrý, dobrá, dobré, nejlepší, levný, levné, je, jsou, nějaký
+filler: a, s, se, pro, který, která, které, kde, chci, potřebuji, dobrý, dobrá, dobré, nejlepší, levný, levné, je, jsou, nějaký
 """
 }

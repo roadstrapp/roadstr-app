@@ -3,6 +3,7 @@ package app.roadstr.core.discovery
 import app.roadstr.core.discovery.lexicon.Lexicon
 import app.roadstr.core.discovery.lexicon.LexiconKind
 import app.roadstr.core.discovery.lexicon.LexiconRegistry
+import java.time.DayOfWeek
 
 /**
  * Rule-based interpreter: finds the vocabulary phrases of a typed query, splits
@@ -19,7 +20,7 @@ class NaturalQueryParser(
         val text = rawText.trim().take(MAX_QUERY_CHARS)
         val tokens = TextNormalizer.tokenize(text)
         val lexicon = lexicons(locale)
-        val marks = scan(tokens, lexicon)
+        val marks = withoutStreetNames(tokens, scan(tokens, lexicon))
         return QueryAnalysis(text, locale, tokens, marks, lexicon.scriptless).build()
     }
 
@@ -39,6 +40,18 @@ class NaturalQueryParser(
         return marks
     }
 
+    /** "Via del Forno 8", "Station Road": a kind of place inside a street's name is not asked for. */
+    private fun withoutStreetNames(tokens: List<TextToken>, marks: List<Mark>): List<Mark> {
+        fun isPlain(index: Int) = index in tokens.indices && marks.none { index in it.start until it.end }
+        return marks.filterNot { mark ->
+            if (mark.kind != LexiconKind.CATEGORY || mark.id == PlaceCategory.PARKING.name) return@filterNot false
+            if (isPlain(mark.end) && tokens[mark.end].text in streetEndings) return@filterNot true
+            var before = mark.start - 1
+            while (before >= 0 && tokens[before].text in streetLinks) before--
+            isPlain(before) && tokens[before].text in streetBeginnings
+        }
+    }
+
     companion object {
         const val MAX_QUERY_CHARS = 200
     }
@@ -48,7 +61,11 @@ private data class Mark(val start: Int, val end: Int, val kind: LexiconKind, val
 
 private val connectorKinds = setOf(
     LexiconKind.NEAR_ME,
+    LexiconKind.HERE,
     LexiconKind.OPEN_NOW,
+    LexiconKind.OPEN_ON_ARRIVAL,
+    LexiconKind.ARRIVAL,
+    LexiconKind.BEFORE_ARRIVAL,
     LexiconKind.NEAR_DESTINATION,
     LexiconKind.ROUTE,
 )
@@ -58,6 +75,8 @@ private val placeStopKinds = setOf(
     LexiconKind.ATTRIBUTE,
     LexiconKind.CUISINE,
 )
+private val openKinds = setOf(LexiconKind.OPEN_NOW, LexiconKind.OPEN, LexiconKind.OPEN_ON_ARRIVAL)
+private val commandKinds = setOf(LexiconKind.COMMAND, LexiconKind.STOP)
 private val clauseKinds = setOf(
     LexiconKind.IN,
     LexiconKind.IN_AFTER,
@@ -71,12 +90,26 @@ private val referenceKinds = setOf(
     LexiconKind.NEAR_BOTH,
 )
 
+private fun wordSet(list: String): Set<String> = list.split(' ', '\n').filter { it.isNotBlank() }
+    .mapTo(HashSet()) { TextNormalizer.normalize(it) }
+
+private val streetBeginnings = wordSet(
+    """via viale vicolo piazza piazzale piazzetta corso rue avenue boulevard impasse calle avenida plaza paseo rua
+    praça travessa ulica ulice ul улица ул площадь проспект переулок площад булевард strada bulevardul calea piața
+    οδός πλατεία λεωφόρος trg náměstí námestie plac aleja triq sráid""",
+)
+private val streetLinks = wordSet("di del della dei delle degli dello dell al alla de la le les du des d l do da dos das el los las")
+private val streetEndings = wordSet(
+    """street st road rd lane ln avenue ave drive way square utca út útja tér katu gatan gata vägen väg vej gade
+    straat laan plein strasse straße platz weg gasse gatvė iela tänav ulica""",
+)
+
 private class QueryAnalysis(
     private val text: String,
     private val locale: String,
     private val tokens: List<TextToken>,
     private val marks: List<Mark>,
-    scriptless: Boolean,
+    private val scriptless: Boolean,
 ) {
     private val maxPlaceTokens = if (scriptless) 12 else 6
     private val maxGuessTokens = if (scriptless) 6 else 3
@@ -85,6 +118,13 @@ private class QueryAnalysis(
     private val strippedFromClassic = BooleanArray(tokens.size)
     private var nearMe = false
     private var openNow = false
+    private var openOnArrival = false
+    private var onTheWay = marks.any { it.kind == LexiconKind.STOP }
+    private var weekday: DayOfWeek? = null
+    private var namedDay: NamedDay? = null
+    private var clock: QuantityReader.Clock? = null
+    private var limit: ReachLimit? = null
+    private val asksOpen = marks.any { it.kind in openKinds }
     private var nearDestination = false
     private var route = false
     private var clause: LocationConstraint? = null
@@ -94,11 +134,15 @@ private class QueryAnalysis(
     }
 
     fun build(): NaturalPlaceQuery {
+        takeCommands()
+        takeQuantities()
         takeConnectors()
+        takeDays()
         takeLocationClause()
         val head = readHead()
         val categories = resolveCategories(head)
-        val intent = if (categories.isEmpty()) QueryIntent.NAME_OR_ADDRESS else QueryIntent.FIND_PLACE
+        val findable = categories.isNotEmpty() || asksOnlyForPayment(head)
+        val intent = if (findable) QueryIntent.FIND_PLACE else QueryIntent.NAME_OR_ADDRESS
         val explicit = clause != null || route || nearDestination || nearMe
         return NaturalPlaceQuery(
             rawText = text,
@@ -113,6 +157,10 @@ private class QueryAnalysis(
             residualTerms = head.residual.map { spanText(it) },
             residualPlaceGuess = placeGuess(head, intent, clause),
             classicQuery = classicQuery(),
+            openOnArrival = openOnArrival,
+            openAt = openAt(),
+            limit = limit,
+            onTheWay = onTheWay,
         )
     }
 
@@ -122,16 +170,92 @@ private class QueryAnalysis(
         else -> LocationConstraint.CurrentLocation
     }
 
+    /** The commands and courtesies a query starts with: "please take me to the" leaves "the …". */
+    private fun takeCommands() {
+        var index = 0
+        var end = 0
+        while (index < tokens.size) {
+            val mark = cover[index] ?: break
+            if (mark.kind in commandKinds) end = mark.end else if (mark.kind != LexiconKind.FILLER) break
+            index = mark.end
+        }
+        // Japanese says it last: "東京タワーまで案内して".
+        var tail = tokens.size
+        while (scriptless && tail > end) {
+            val mark = cover[tail - 1]?.takeIf { it.kind in commandKinds || it.kind == LexiconKind.FILLER } ?: break
+            tail = mark.start
+        }
+        while (tail < tokens.size && cover[tail]?.kind == LexiconKind.FILLER) tail++
+        if (tail <= end) return
+        for (i in (0 until end) + (tail until tokens.size)) {
+            taken[i] = true
+            strippedFromClassic[i] = true
+        }
+    }
+
+    /** Hours count only next to a word for open; distances and durations only with their unit. */
+    private fun takeQuantities() {
+        // "24 hours" is an attribute, "10 minutes" is not one.
+        val reader = QuantityReader(text, tokens, asksOpen) { cover[it]?.kind == LexiconKind.ATTRIBUTE }
+        reader.limit()?.let {
+            limit = it.limit
+            for (i in it.range) taken[i] = true
+        }
+        if (!asksOpen) return
+        reader.clock()?.takeIf { found -> found.range.none { taken[it] } }?.let {
+            clock = it
+            for (i in it.range) taken[i] = true
+        }
+    }
+
+    /** A weekday is also a name ("Ruby Tuesday"), so it counts only when something should be open. */
+    private fun takeDays() {
+        for (mark in marks) {
+            if (taken[mark.start]) continue
+            when (mark.kind) {
+                LexiconKind.WEEKDAY -> if (asksOpen) weekday = DayOfWeek.valueOf(requireNotNull(mark.id)) else continue
+                LexiconKind.DAY -> namedDay = NamedDay.valueOf(requireNotNull(mark.id))
+                LexiconKind.OPEN -> openNow = true
+                else -> continue
+            }
+            take(mark)
+        }
+    }
+
+    private fun openAt(): OpenAt? {
+        val day = namedDay
+        val hour = clock
+        if (weekday == null && day == null && hour == null) return null
+        // "Open today" with nothing else is what "open now" already answers better.
+        if (weekday == null && hour == null && day == NamedDay.TODAY) return null
+        val halfDay = hour?.halfDayUnknown == true
+        val tonight = day == NamedDay.TONIGHT
+        return OpenAt(
+            weekday = weekday,
+            daysAhead = day?.daysAhead,
+            // "Tonight at 9" is 21:00 whatever the time is now.
+            time = (hour?.time ?: day?.time)?.let { if (tonight && halfDay) it.plusHours(12) else it },
+            halfDayUnknown = halfDay && !tonight,
+            until = hour?.until == true,
+        )
+    }
+
     private fun takeConnectors() {
         for (mark in marks) {
-            if (mark.kind !in connectorKinds) continue
+            if (mark.kind !in connectorKinds || taken[mark.start]) continue
             when (mark.kind) {
-                LexiconKind.NEAR_ME -> nearMe = true
+                LexiconKind.NEAR_ME, LexiconKind.HERE -> nearMe = true
                 LexiconKind.OPEN_NOW -> openNow = true
+                LexiconKind.OPEN_ON_ARRIVAL -> {
+                    openNow = true
+                    openOnArrival = true
+                }
+                LexiconKind.ARRIVAL -> if (asksOpen) openOnArrival = true
+                LexiconKind.BEFORE_ARRIVAL -> if (asksOpen) openOnArrival = true else onTheWay = true
                 LexiconKind.NEAR_DESTINATION -> nearDestination = true
                 else -> route = true
             }
-            take(mark, strip = true)
+            take(mark, strip = mark.kind != LexiconKind.HERE || mark.end == tokens.size)
         }
     }
 
@@ -160,6 +284,11 @@ private class QueryAnalysis(
     private fun takeClauseAround(mark: Mark) {
         val reference = mark.kind in referenceKinds
         val range = clauseRange(mark, reference)
+        // "Add a stop at a petrol station": the station is what is searched for, not a landmark.
+        if (reference && onTheWay && range != null && !namesAnythingOutside(range)) {
+            take(mark, strip = true)
+            return
+        }
         if (range == null || (reference && isOnlyTheHeadNoun(range, mark))) {
             if (reference) {
                 nearMe = true
@@ -198,10 +327,11 @@ private class QueryAnalysis(
     private fun isOnlyTheHeadNoun(range: IntRange, marker: Mark): Boolean {
         val before = marker.kind == LexiconKind.NEAR_AFTER || marker.kind == LexiconKind.NEAR_BOTH
         if (!before || range.last >= marker.start) return false
-        val inside = marks.any { it.kind in placeStopKinds && it.start in range }
-        val outside = marks.any { it.kind in placeStopKinds && it.start !in range && !taken[it.start] }
-        return inside && !outside
+        return marks.any { it.kind in placeStopKinds && it.start in range } && !namesAnythingOutside(range)
     }
+
+    private fun namesAnythingOutside(range: IntRange): Boolean =
+        marks.any { it.kind in placeStopKinds && it.start !in range && !taken[it.start] }
 
     private fun clauseRange(mark: Mark, reference: Boolean): IntRange? = when (mark.kind) {
         LexiconKind.IN_AFTER, LexiconKind.NEAR_AFTER -> placeRange(mark, true, reference)
@@ -293,6 +423,10 @@ private class QueryAnalysis(
                     head.residual += index..index
                     index + 1
                 }
+                mark.kind == LexiconKind.WEEKDAY -> {
+                    head.residual += mark.start until mark.end
+                    mark.end
+                }
                 else -> {
                     absorb(head, mark)
                     mark.end
@@ -324,6 +458,14 @@ private class QueryAnalysis(
         return result.toList()
     }
 
+    /**
+     * "Bitcoin" on its own asks for any kind of place that takes it. The Lightning words are also
+     * names and abbreviations ("Lightning Ridge", "12 Oak Ln"), so any other word leaves them alone.
+     */
+    private fun asksOnlyForPayment(head: Head): Boolean =
+        PlaceAttribute.BITCOIN in head.attributes ||
+            (PlaceAttribute.LIGHTNING in head.attributes && head.residual.isEmpty())
+
     private fun impliedBy(attribute: PlaceAttribute): List<PlaceCategory> {
         attribute.impliedCategory?.let { return listOf(it) }
         return attribute.impliedGroup?.let { PlaceCategory.members(it) } ?: emptyList()
@@ -351,7 +493,13 @@ private class QueryAnalysis(
             cursor = tokens[i].rawEnd
         }
         builder.append(text, cursor, text.length)
-        val cleaned = builder.toString().replace(Regex("\\s+"), " ").trim()
+        val joined = builder.toString().replace(Regex("\\s+"), " ").trim()
+        // "dov'è X?" leaves an apostrophe in front and a question mark behind.
+        val cleaned = if (strippedFromClassic.none { it }) {
+            joined
+        } else {
+            joined.trimStart { !it.isLetterOrDigit() }.trimEnd('?', '!', ' ')
+        }
         return cleaned.ifEmpty { text }
     }
 

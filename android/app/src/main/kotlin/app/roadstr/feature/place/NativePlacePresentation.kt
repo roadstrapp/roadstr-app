@@ -36,6 +36,8 @@ data class NativePlaceOpeningPresentation(
     val state: NativePlaceOpeningState,
     val raw: String,
     val changeLabel: String?,
+    /** The place will probably be closed when the user gets there. */
+    val closedOnArrival: Boolean = false,
 )
 
 data class NativePlaceUiSnapshot(
@@ -158,6 +160,7 @@ class NativePlaceSession(
     private var revision = NativePlaceUiSnapshot.NO_PLACE_REVISION
     private var nowOverride: LocalDateTime? = now
     private var rawOpeningHours: String? = null
+    private var closedOnArrival: (LocalDateTime) -> Boolean = { false }
 
     val state: StateFlow<NativePlaceUiSnapshot> = _state.asStateFlow()
 
@@ -193,6 +196,8 @@ class NativePlaceSession(
         address: String? = _state.value.address,
         wikiQuery: String? = null,
         openingHours: String? = details?.openingHours,
+        /** Whether the place would be closed for someone who leaves at the given time. */
+        closedOnArrival: (LocalDateTime) -> Boolean = { false },
     ): Boolean = synchronized(lock) {
         if (revision != this.revision || _state.value.status != NativePlaceUiStatus.Loading) {
             return false
@@ -201,6 +206,7 @@ class NativePlaceSession(
         val safeAddress = NativePlacePresenter.cleanAddress(address)
         val safeArticle = NativePlacePresenter.article(article)
         rawOpeningHours = openingHours
+        this.closedOnArrival = closedOnArrival
         _state.value = NativePlaceUiSnapshot(
             revision = revision,
             status = NativePlaceUiStatus.Ready,
@@ -210,7 +216,7 @@ class NativePlaceSession(
             article = safeArticle,
             details = details,
             wikiQuery = NativePlacePresenter.cleanWikiQuery(wikiQuery),
-            opening = NativePlacePresenter.opening(openingHours, nowOverride ?: clock(), locale),
+            opening = opening(nowOverride ?: clock()),
         )
         true
     }
@@ -221,7 +227,7 @@ class NativePlaceSession(
         this.locale = locale
         if (_state.value.status == NativePlaceUiStatus.Ready) {
             _state.value = _state.value.copy(
-                opening = NativePlacePresenter.opening(rawOpeningHours, now, locale),
+                opening = opening(now),
             )
         }
         true
@@ -235,6 +241,9 @@ class NativePlaceSession(
         _state.value = NativePlaceUiSnapshot.hidden().copy(revision = revision)
         true
     }
+
+    private fun opening(now: LocalDateTime): NativePlaceOpeningPresentation? =
+        NativePlacePresenter.opening(rawOpeningHours, now, locale)?.copy(closedOnArrival = closedOnArrival(now))
 
     private fun requireValidPoint(point: SearchResponsePoint) {
         require(

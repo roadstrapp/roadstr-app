@@ -36,6 +36,6 @@ near_both: tuvumā, blakus
 near: tuvu, pie, netālu no, iepretim
 near_dest: tuvu galamērķim, pie galamērķa, netālu no galamērķa, galamērķī
 route: pa maršrutu, maršrutā, ceļā, pa ceļu, ceļojuma laikā
-filler: un, ar, par, kas, kur, atrast, meklēju, vēlos, vajag, labs, laba, labākais, lēts, ir, vai
+filler: un, ar, par, kas, kur, atrast, vēlos, vajag, labs, laba, labākais, lēts, ir, vai
 """
 }

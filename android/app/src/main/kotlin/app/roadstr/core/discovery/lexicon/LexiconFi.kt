@@ -35,6 +35,6 @@ open_now: auki nyt, nyt auki, auki, avoinna, avoinna nyt, nyt avoinna
 near_both: lähellä, vieressä, luona, lähistöllä
 near_dest: lähellä määränpäätä, määränpään lähellä, perillä
 route: reitin varrella, matkalla, reitillä, tien varrella
-filler: ja, kanssa, varten, joka, missä, etsi, etsin, haluan, tarvitsen, hyvä, paras, edullinen, halpa, on, onko, jokin
+filler: ja, kanssa, varten, joka, missä, haluan, tarvitsen, hyvä, paras, edullinen, halpa, on, onko, jokin
 """
 }

@@ -1,5 +1,6 @@
 package app.roadstr.core.network
 
+import app.roadstr.core.discovery.OpeningWarning
 import app.roadstr.core.protocol.nostr.BoundedJsonParser
 import kotlin.math.abs
 import kotlin.math.atan
@@ -28,6 +29,8 @@ data class SearchResult(
     /** Native-only: a discovery result brings its own symbol and its localised category line. */
     val emojiOverride: String? = null,
     val categoryLabelOverride: String? = null,
+    /** Shown in the row: the place will probably be closed. */
+    val openingWarning: OpeningWarning? = null,
     /** Operational transit result. Null for ordinary geocoder/POI rows. */
     val transitStop: TransitStopReference? = null,
 ) {

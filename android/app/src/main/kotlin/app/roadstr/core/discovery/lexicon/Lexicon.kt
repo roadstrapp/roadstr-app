@@ -2,9 +2,11 @@ package app.roadstr.core.discovery.lexicon
 
 import app.roadstr.core.discovery.CategoryGroup
 import app.roadstr.core.discovery.Cuisine
+import app.roadstr.core.discovery.NamedDay
 import app.roadstr.core.discovery.PlaceAttribute
 import app.roadstr.core.discovery.PlaceCategory
 import app.roadstr.core.discovery.TextNormalizer
+import java.time.DayOfWeek
 
 /** What a vocabulary phrase means to the query interpreter. */
 enum class LexiconKind(val key: String, val takesId: Boolean) {
@@ -15,7 +17,30 @@ enum class LexiconKind(val key: String, val takesId: Boolean) {
 
     /** "near me", "nearby". */
     NEAR_ME("near_me", false),
+
+    /** "here", "around": near me too, but cut from a name only at its end ("Here East" is a place). */
+    HERE("here", false),
     OPEN_NOW("open_now", false),
+
+    /** "open", where the word alone is too common to be cut from a name ("US Open"). */
+    OPEN("open", false),
+
+    /** "before it closes": open at the arrival, in one phrase. */
+    OPEN_ON_ARRIVAL("open_arrival", false),
+
+    /** "when I get there"; with a word for open it asks for a place open at that time. */
+    ARRIVAL("arrival", false),
+
+    /** "before I get there": the same with a word for open, otherwise "on the way". */
+    BEFORE_ARRIVAL("before_arrival", false),
+
+    /** "find", "take me to": cut from the front of a query, ignored elsewhere. */
+    COMMAND("command", false),
+
+    /** "add a stop", "stop for": a command that also means "on the way". */
+    STOP("stop", false),
+    DAY("day", true),
+    WEEKDAY("weekday", true),
 
     /** "in <place>": the place follows the word. */
     IN("in", false),
@@ -161,6 +186,8 @@ object LexiconParser {
             LexiconKind.GROUP -> CategoryGroup.entries.any { it.name == id }
             LexiconKind.ATTRIBUTE -> PlaceAttribute.entries.any { it.name == id }
             LexiconKind.CUISINE -> Cuisine.entries.any { it.name == id }
+            LexiconKind.DAY -> NamedDay.entries.any { it.name == id }
+            LexiconKind.WEEKDAY -> DayOfWeek.entries.any { it.name == id }
             else -> true
         }
         require(known) { "unknown ${kind.key} id '$id'" }

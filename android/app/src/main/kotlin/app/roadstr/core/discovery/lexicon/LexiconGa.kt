@@ -33,6 +33,6 @@ in: i, in, sa, san
 near: in aice le, gar do, gar le, in aice leis an, in aice na, ar aghaidh
 near_dest: in aice an cheann scríbe, gar don cheann scríbe, ag an gceann scríbe
 route: feadh an bhealaigh, ar an mbealach, ar mo bhealach, le linn an turais
-filler: agus, le, do, a, an, na, faigh, ag lorg, ba mhaith liom, teastaíonn, maith, is fearr, saor, tá, an bhfuil, ann
+filler: agus, le, do, a, an, na, faigh, ag lorg, ba mhaith liom, teastaíonn, maith, is fearr, saor, tá, ann
 """
 }

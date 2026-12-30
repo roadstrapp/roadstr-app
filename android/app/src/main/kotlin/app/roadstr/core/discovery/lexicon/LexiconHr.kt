@@ -33,6 +33,6 @@ in: u, na
 near: blizu, pored, kraj, nasuprot, uz
 near_dest: blizu odredišta, kraj odredišta, u blizini odredišta, na odredištu, blizu mog odredišta
 route: uz rutu, na ruti, usput, duž puta, na mojoj ruti, duž rute
-filler: i, s, sa, za, koji, koja, koje, gdje, nađi, tražim, želim, trebam, dobar, dobra, dobro, najbolji, jeftin, je, su
+filler: i, s, sa, za, koji, koja, koje, gdje, želim, trebam, dobar, dobra, dobro, najbolji, jeftin, je, su
 """
 }

@@ -5,6 +5,7 @@ import app.roadstr.core.discovery.DiscoveryOutcome
 import app.roadstr.core.discovery.DiscoveryRequest
 import app.roadstr.core.discovery.DiscoveryUnavailableReason
 import app.roadstr.core.discovery.NaturalQueryParser
+import app.roadstr.core.discovery.OpeningWarning
 import app.roadstr.core.discovery.SearchArea
 import app.roadstr.core.geo.GeoPoint
 import app.roadstr.core.network.SearchProviderRequest
@@ -415,5 +416,46 @@ class NativeDiscoveryServiceTest {
         service(transport).discover(request("restaurant in Florence"))
         assertTrue(transport.nominatim.single().headers.getValue("User-Agent").contains("roadstr"))
         assertTrue(transport.requests.none { it.headers.keys.any { key -> key.equals("Cookie", true) } })
+    }
+
+    private fun FakeTransport.queries() =
+        overpass.map { java.net.URLDecoder.decode(it.body!!.removePrefix("data="), "UTF-8") }
+
+    @Test
+    fun `a payment along the route looks far ahead and keeps the payment when it relaxes the place`() = runBlocking {
+        val road = (0..3_000).map { GeoPoint(45.0 + it * 0.001, 9.0) }
+        val ln = ""","payment:lightning":"yes""""
+        val transport = FakeTransport { ok(elements(node(1, 46.5, "Far", ln))) }
+        val outcome = found(service(transport).discover(request("cafe lightning along the route", route = road)))
+        val queries = transport.queries()
+        assertEquals(2, queries.size)
+        assertTrue(queries.toString(), queries.all { "[\"payment:lightning\"=\"yes\"]" in it && "(around:5000," in it })
+        assertTrue(queries[1], "restaurant" in queries[1] && "pub" in queries[1])
+        assertEquals(333_960.0, (outcome.area as SearchArea.Corridor).lengthMeters, 500.0)
+        assertTrue(DiscoveryNotice.FEW_TAGGED in outcome.notices)
+    }
+
+    @Test
+    fun `bitcoin alone is one query for any place and widens without losing the tag`() = runBlocking {
+        val transport = FakeTransport { ok(elements()) }
+        assertTrue(service(transport).discover(request("bitcoin")) is DiscoveryOutcome.Empty)
+        val queries = transport.queries()
+        assertEquals(2, queries.size)
+        assertTrue("(around:5000," in queries[0] && "(around:30000," in queries[1])
+        assertTrue(queries.all { "(nwr[\"currency:XBT\"=\"yes\"]" in it })
+    }
+
+    @Test
+    fun `open when I get there means on the way during a trip`() = runBlocking {
+        val road = (0..300).map { GeoPoint(45.0 + it * 0.001, 9.0) }
+        val hours = ""","opening_hours":"Mo-Su 08:00-12:20""""
+        val transport = FakeTransport { ok(elements(node(1, 45.01, "Soon", hours), node(2, 45.2, "Late", hours))) }
+        val outcome = found(service(transport).discover(request("restaurant open when I get there", route = road)))
+        assertTrue(outcome.area is SearchArea.Corridor)
+        assertEquals(listOf("Soon", "Late"), outcome.places.map { it.place.name })
+        assertEquals(listOf(null, OpeningWarning.CLOSED_ON_ARRIVAL), outcome.places.map { it.warning })
+        // "Add a stop" and a detour limit reach the query too.
+        val wide = found(service(transport).discover(request("add a stop at a restaurant within 4 km", route = road)))
+        assertEquals(2_000, (wide.area as SearchArea.Corridor).bufferMeters)
     }
 }

@@ -36,6 +36,6 @@ near_after: közelében
 near_both: mellett
 near_dest: a célnál, úti cél közelében, a célállomás közelében, cél közelében
 route: az útvonal mentén, útközben, az úton
-filler: a, az, egy, és, keress, keresek, szeretnék, kell, jó, legjobb, olcsó, van, hol, melyik
+filler: a, az, egy, és, szeretnék, kell, jó, legjobb, olcsó, van, hol, melyik
 """
 }

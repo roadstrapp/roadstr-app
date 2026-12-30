@@ -697,6 +697,11 @@ class NativeActiveNavigationSession(
         nearAnnouncedSteps.clear()
     }
 
+    /** The average pace the provider gives for the whole route; null when there is no trip. */
+    fun averageSecondsPerMeter(): Double? = synchronized(lock) {
+        route?.let { it.totalDurationS / it.totalDistanceM }?.takeIf { it.isFinite() && it > 0.0 }
+    }
+
     /** What a map outside the app shows of this trip; null when there is none. */
     fun mapView(position: GeoPoint, headingDegrees: Double): NativeNavigationMapView? = synchronized(lock) {
         val currentRoute = route ?: return null

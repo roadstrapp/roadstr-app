@@ -111,6 +111,6 @@ in: a, in, ad, nel, nella, nello, nell, nei, negli, nelle
 near: vicino a, vicino al, vicino allo, vicino alla, vicino all, vicino ai, vicino agli, vicino alle, accanto a, accanto al, accanto alla, nei pressi di, nei pressi del, nei pressi della, presso, di fronte a, di fronte al, di fronte alla
 near_dest: vicino alla destinazione, vicino a destinazione, vicino alla mia destinazione, nei pressi della destinazione, presso la destinazione, alla destinazione, a destinazione, vicino all arrivo
 route: lungo il percorso, lungo la strada, sul percorso, lungo il tragitto, sul tragitto, lungo la rotta, sulla strada
-filler: di, del, della, dello, dei, degli, delle, il, lo, la, le, gli, i, un, una, uno, con, per, e, ed, che, dove, trovare, trova, cerca, cercare, voglio, vorrei, mi, serve, ci, c, l, d, dell, all, dall, al, alla, allo, ai, agli, alle, buono, buona, ottimo, migliore, migliori, economico, da, ce
+filler: di, del, della, dello, dei, degli, delle, il, lo, la, le, gli, i, un, una, uno, con, per, e, ed, che, dove, voglio, vorrei, mi, serve, ci, c, l, d, dell, all, dall, al, alla, allo, ai, agli, alle, buono, buona, ottimo, migliore, migliori, economico, da, ce
 """
 }

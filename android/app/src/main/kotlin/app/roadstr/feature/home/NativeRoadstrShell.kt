@@ -769,6 +769,8 @@ fun NativeRoadstrShell(
         // end of the current trip for "near my destination".
         var discovery by remember { mutableStateOf(NativeDiscoverySnapshot.Empty) }
         var tripDestination by remember { mutableStateOf<SearchResponsePoint?>(null) }
+        // The average seconds per metre of the route on the map, for "open when I get there".
+        var tripPace by remember { mutableStateOf<Double?>(null) }
         // What the user chose about web results; the host keeps it (the address, encrypted).
         var webSettings by remember { mutableStateOf(initialWebSearch) }
         var webPanelVisible by remember { mutableStateOf(false) }
@@ -818,6 +820,7 @@ fun NativeRoadstrShell(
                             run.points.map { GeoPoint(it.latitude, it.longitude) }
                         }
                     },
+                    routePace = { tripPace },
                 )
             }
         }
@@ -1022,6 +1025,8 @@ fun NativeRoadstrShell(
                         address = detail?.display,
                         wikiQuery = detail?.wikiQuery,
                         openingHours = detail?.openingHours,
+                        closedOnArrival = journeyCoordinator
+                            ?.closedOnArrival(detail?.openingHours, point, gpsSearchPoint) ?: { false },
                     )
                 }
             }
@@ -1044,6 +1049,8 @@ fun NativeRoadstrShell(
                     details = DiscoveryPresentation.details(place, voiceLanguage),
                     address = place.address ?: title,
                     openingHours = place.openingHours,
+                    closedOnArrival = journeyCoordinator
+                        ?.closedOnArrival(place.openingHours, point, gpsSearchPoint) ?: { false },
                 )
             }
         }
@@ -1289,6 +1296,17 @@ fun NativeRoadstrShell(
             NativeActiveNavigationSession(navigationHudSession, routeSession)
         }
         val activeNavigationState by activeNavigationSession.state.collectAsState()
+        LaunchedEffect(
+            activeNavigationState.active,
+            activeNavigationState.revision,
+            routePlanningState.revision,
+            routePlanningState.status,
+            routePlanningState.selectedIndex,
+        ) {
+            tripPace = activeNavigationSession.averageSecondsPerMeter()
+                ?: routePlanningSession.selectedRoute(routePlanningState.revision)
+                    ?.let { it.totalDurationS / it.totalDistanceM }
+        }
         LaunchedEffect(journeySnapshot?.newlyUnlocked) {
             val unlocked = journeySnapshot?.newlyUnlocked.orEmpty()
             if (unlocked.isNotEmpty()) {

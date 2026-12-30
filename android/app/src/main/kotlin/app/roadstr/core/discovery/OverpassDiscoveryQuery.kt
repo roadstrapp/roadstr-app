@@ -20,7 +20,9 @@ object OverpassDiscoveryQuery {
         limit: Int = DEFAULT_LIMIT,
         timeoutSeconds: Int = DEFAULT_TIMEOUT_SECONDS,
     ): String {
-        require(categories.isNotEmpty()) { "A discovery query needs a category" }
+        require(categories.isNotEmpty() || attributes.any { it.payment }) {
+            "A discovery query needs a category or a way of paying"
+        }
         require(limit in 1..500) { "Limit out of range" }
         require(timeoutSeconds in 1..60) { "Timeout out of range" }
         val prefix = (area as? SearchArea.AdminArea)
@@ -28,7 +30,9 @@ object OverpassDiscoveryQuery {
             .orEmpty()
         val extra = attributes.joinToString("") { attributeFilter(it) } + cuisineFilter(cuisines)
         val where = areaFilter(area)
-        val statements = compactAlternatives(categories).joinToString("") { alternative ->
+        // Payment tags are rare enough to be asked for on their own, whatever the kind of place.
+        val alternatives = if (categories.isEmpty()) listOf(emptyList()) else compactAlternatives(categories)
+        val statements = alternatives.joinToString("") { alternative ->
             "nwr" + alternative.joinToString("") { tagFilter(it) } + extra + where + ";"
         }
         return "[out:json][timeout:$timeoutSeconds];$prefix($statements);out tags center $limit;"

@@ -32,6 +32,6 @@ in: i, på
 near: nær, ved siden af, tæt på, ved, i nærheden af, overfor
 near_dest: nær destinationen, tæt på destinationen, ved destinationen, i nærheden af destinationen, tæt på min destination
 route: langs ruten, på ruten, på vejen, langs vejen, på min rute, undervejs
-filler: en, et, den, det, de, af, og, med, til, for, som, hvor, find, søge, jeg, vil, har brug for, god, gode, bedste, billig, billige, er der, der
+filler: en, et, den, det, de, af, og, med, til, for, som, hvor, find, søge, jeg, vil, har brug for, god, gode, bedste, billig, billige, der
 """
 }

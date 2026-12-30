@@ -36,6 +36,6 @@ near_both: netoli, šalia, arti
 near: prie, priešais
 near_dest: netoli tikslo, šalia tikslo, prie tikslo, arti tikslo, tiksle
 route: pagal maršrutą, maršrute, pakeliui, kelyje, pagal kelią
-filler: ir, su, už, kuris, kuri, kur, rasti, ieškau, noriu, reikia, geras, gera, geriausias, pigus, yra, ar
+filler: ir, su, už, kuris, kuri, kur, rasti, noriu, reikia, geras, gera, geriausias, pigus, yra, ar
 """
 }

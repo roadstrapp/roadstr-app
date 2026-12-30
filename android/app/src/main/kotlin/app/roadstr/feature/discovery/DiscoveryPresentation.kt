@@ -3,6 +3,7 @@ package app.roadstr.feature.discovery
 import app.roadstr.core.discovery.DiscoveryNotice
 import app.roadstr.core.discovery.DiscoveryUnavailableReason
 import app.roadstr.core.discovery.DiscoveryBand
+import app.roadstr.core.discovery.PlaceAttribute
 import app.roadstr.core.discovery.PlaceCategoryNames
 import app.roadstr.core.discovery.RankedPlace
 import app.roadstr.core.discovery.RoadstrPlace
@@ -38,12 +39,14 @@ object DiscoveryPresentation {
         val place = ranked.place
         val title = title(place, locale)
         val category = categoryName(place, locale)
+        val payment = payment(place).takeIf { ranked.verifiedAttributes }
         val confidence = when (ranked.band) {
             DiscoveryBand.BEST_LOCAL -> null
-            DiscoveryBand.OTHER_LOCAL -> if (locale.startsWith("it")) "Possibile corrispondenza" else "Possible match"
+            // Another kind of place that does take the payment asked for is not a guess.
+            DiscoveryBand.OTHER_LOCAL -> if (payment != null) null else if (locale.startsWith("it")) "Possibile corrispondenza" else "Possible match"
             DiscoveryBand.EXTERNAL -> if (locale.startsWith("it")) "Fuori dall'area" else "Outside selected area"
         }
-        val detail = listOfNotNull(confidence, category.ifEmpty { null }, place.address).joinToString(" · ")
+        val detail = listOfNotNull(confidence, category.ifEmpty { null }, payment, place.address).joinToString(" · ")
         return SearchResult(
             displayName = listOfNotNull(title, detail.ifEmpty { null }).joinToString(", "),
             shortName = title,
@@ -52,7 +55,15 @@ object DiscoveryPresentation {
             distanceM = place.distanceMeters,
             emojiOverride = place.category?.emoji ?: FALLBACK_EMOJI,
             categoryLabelOverride = detail,
+            openingWarning = ranked.warning,
         )
+    }
+
+    /** Product names, the same in every language. */
+    private fun payment(place: RoadstrPlace): String? = when {
+        place.tags[PlaceAttribute.LIGHTNING.key] in PlaceAttribute.LIGHTNING.values -> "⚡ Lightning"
+        place.tags[PlaceAttribute.BITCOIN.key] in PlaceAttribute.BITCOIN.values -> "₿ Bitcoin"
+        else -> null
     }
 
     fun notice(notices: Set<DiscoveryNotice>): NativeSearchNotice? = when {

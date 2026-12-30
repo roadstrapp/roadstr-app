@@ -338,4 +338,63 @@ class NaturalQueryParserTest {
     fun `the query never prints the typed text`() {
         assertEquals("NaturalPlaceQuery(intent=FIND_PLACE)", parse("en", "pharmacy secret street").toString())
     }
+
+    @Test
+    fun `every way to say bitcoin or lightning reaches its tag`() {
+        val bitcoin = listOf("bitcoin", "Bitcoin", "BITCOIN", "bitcoins", "btc", "BTC", "satoshi", "sats", "on-chain")
+        val lightning = listOf(
+            "lightning", "Lightning Network", "LN", "ln", "cashu", "Cashu", "zap", "zaps", "ZAPS", "nutzaps",
+            "ecash", "lnurl", "bolt11", "Bitcoin Lightning", "btc ln",
+        )
+        for (locale in listOf("it", "en", "de", "pl", "ja")) {
+            for ((words, attribute) in listOf(bitcoin to PlaceAttribute.BITCOIN, lightning to PlaceAttribute.LIGHTNING)) {
+                for (word in words) {
+                    val query = parse(locale, word)
+                    assertEquals("$locale $word", setOf(attribute), query.attributes)
+                    assertEquals("$locale $word", QueryIntent.FIND_PLACE, query.intent)
+                    assertEquals("$locale $word", setOf(attribute), query.payments)
+                }
+            }
+        }
+        for ((locale, word) in listOf("ru" to "биткоинами", "bg" to "Биткойн", "ja" to "ビットコイン", "zh" to "比特币")) {
+            assertEquals(word, setOf(PlaceAttribute.BITCOIN), parse(locale, word).attributes)
+        }
+        assertEquals(setOf(PlaceAttribute.LIGHTNING), parse("zh", "闪电网络").attributes)
+    }
+
+    @Test
+    fun `a payment joins the kind of place and leaves no stray words`() {
+        for ((locale, text) in listOf(
+            "it" to "caffè che accetta bitcoin", "it" to "caffetteria dove pagare in btc", "en" to "cafe that takes bitcoin",
+            "de" to "Café akzeptiert Bitcoin", "fr" to "café qui accepte bitcoin", "es" to "cafetería que acepta bitcoin",
+        )) {
+            val query = parse(locale, text)
+            assertEquals(text, listOf(PlaceCategory.CAFE), query.categories)
+            assertEquals(text, setOf(PlaceAttribute.BITCOIN), query.attributes)
+            assertTrue("$text ${query.residualTerms}", query.residualTerms.isEmpty())
+        }
+        assertEquals(LocationConstraint.NamedPlace("Lugano"), parse("it", "bitcoin a Lugano").location)
+        assertEquals(LocationConstraint.NamedPlace("Lugano"), parse("it", "zaps a Lugano").location)
+    }
+
+    @Test
+    fun `names and addresses with a lightning word stay names`() {
+        for (text in listOf("Lightning Ridge", "12 Oak Ln", "Maple Ln Springfield", "Zap Alvor")) {
+            assertEquals(text, QueryIntent.NAME_OR_ADDRESS, parse("en", text).intent)
+        }
+        assertTrue(parse("sv", "sats").attributes.isEmpty())
+    }
+
+    @Test
+    fun `the sentence that asked for this is understood`() {
+        val query = parse("en", "Find me a café that takes Lightning and will still be open when I get there")
+        assertEquals(listOf(PlaceCategory.CAFE), query.categories)
+        assertEquals(setOf(PlaceAttribute.LIGHTNING), query.attributes)
+        assertTrue(query.openNow && query.openOnArrival)
+        assertTrue(query.residualTerms.toString(), query.residualTerms.isEmpty())
+        val italian = parse("it", "caffè lightning lungo il percorso ancora aperto quando arrivo")
+        assertTrue(italian.openOnArrival)
+        assertEquals(LocationConstraint.RouteCorridor, italian.location)
+        assertFalse(parse("it", "caffè aperto").openOnArrival)
+    }
 }

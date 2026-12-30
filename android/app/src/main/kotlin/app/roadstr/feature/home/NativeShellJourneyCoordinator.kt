@@ -1,5 +1,6 @@
 package app.roadstr.feature.home
 
+import app.roadstr.core.discovery.ArrivalPolicy
 import app.roadstr.core.discovery.DiscoveryOutcome
 import app.roadstr.core.discovery.DiscoveryRequest
 import app.roadstr.core.discovery.ExploreCategory
@@ -9,6 +10,7 @@ import app.roadstr.core.discovery.NaturalQueryParser
 import app.roadstr.core.discovery.QueryInterpreter
 import app.roadstr.core.discovery.RankedPlace
 import app.roadstr.core.discovery.RoadstrPlace
+import app.roadstr.core.discovery.RouteCorridor
 import app.roadstr.core.discovery.SearchArea
 import app.roadstr.core.discovery.resolve.MatchClass
 import app.roadstr.core.discovery.resolve.PageMatcher
@@ -245,6 +247,8 @@ class NativeShellJourneyCoordinator(
     private val webSettings: () -> WebDiscoverySettings = { WebDiscoverySettings() },
     /** The part of the route still to drive, for "along my route"; empty when there is no route. */
     private val routeAhead: () -> List<GeoPoint> = { emptyList() },
+    /** The average seconds per metre of that route, to tell when a place along it is reached. */
+    private val routePace: () -> Double? = { null },
 ) {
     private var searchRevision = searchSession.state.value.revision.coerceAtLeast(0L)
     private var routeRevision = routeSession.state.value.revision.coerceAtLeast(0L)
@@ -824,6 +828,7 @@ class NativeShellJourneyCoordinator(
             languageCode = normalizedLanguageCode(),
             now = clock(),
             route = routeAhead(),
+            routeSecondsPerMeter = routePace(),
         )
         val outcome = try {
             gateway.discover(request)
@@ -864,17 +869,46 @@ class NativeShellJourneyCoordinator(
         emptyNotice: NativeSearchNotice?,
         unavailable: Boolean,
     ) {
-        val results = gateway.search(
-            query = query,
-            near = near,
-            languageCode = normalizedLanguageCode(),
-            onPartial = { partial -> searchSession.submitPartial(revision, partial) },
+        val warn = arrivalWarnings(near)
+        val results = warn(
+            gateway.search(
+                query = query,
+                near = near,
+                languageCode = normalizedLanguageCode(),
+                onPartial = { partial -> searchSession.submitPartial(revision, warn(partial)) },
+            ),
         )
         if (results.isEmpty() && unavailable && emptyNotice != null) {
             searchSession.submitUnavailable(revision, emptyNotice)
         } else {
             searchSession.submitResults(revision, results, if (results.isEmpty()) emptyNotice else null)
         }
+    }
+
+    /** Marks the places of the ordinary search that will probably be closed on arrival. */
+    private fun arrivalWarnings(near: SearchResponsePoint?): (List<SearchResult>) -> List<SearchResult> {
+        val device = near?.let { GeoPoint(it.latitude, it.longitude) }
+        val trip by lazy { tripAhead(device) }
+        return { results ->
+            results.map { result ->
+                if (result.openingHours == null) return@map result
+                val place = GeoPoint(result.position.latitude, result.position.longitude)
+                result.copy(openingWarning = ArrivalPolicy.warning(result.openingHours, place, device, trip, routePace(), clock()))
+            }
+        }
+    }
+
+    private fun tripAhead(device: GeoPoint?): List<GeoPoint>? =
+        device?.let { RouteCorridor.lineAhead(routeAhead(), it, RouteCorridor.SPARSE_AHEAD_METERS) }
+
+    /** For the card of one place: whether someone at [device] who leaves at the given time finds it closed. */
+    fun closedOnArrival(openingHours: String?, place: SearchResponsePoint, device: SearchResponsePoint?): (LocalDateTime) -> Boolean {
+        val from = device?.let { GeoPoint(it.latitude, it.longitude) }
+        if (openingHours == null || from == null) return { false }
+        val to = GeoPoint(place.latitude, place.longitude)
+        val trip = tripAhead(from)
+        val pace = routePace()
+        return { now -> ArrivalPolicy.warning(openingHours, to, from, trip, pace, now) != null }
     }
 
     private class PendingWeb(

@@ -54,7 +54,22 @@ data class NaturalPlaceQuery(
     /** Trailing residual words that might be a place name ("cinema Verona"). */
     val residualPlaceGuess: String?,
     val classicQuery: String,
+    /** "Open when I get there": [openNow] is set too, but the hours are read at the arrival time. */
+    val openOnArrival: Boolean = false,
+    /** A day or an hour that was named: "open on Sunday", "aperto alle 22". */
+    val openAt: OpenAt? = null,
+    /** "Within 5 km", "no more than 5 minutes". */
+    val limit: ReachLimit? = null,
+    /** "Add a stop", "before I get there": during a trip, look along it. */
+    val onTheWay: Boolean = false,
 ) {
+    val wantsOpen: Boolean
+        get() = openNow || openAt != null
+
+    /** The ways of paying that were asked for. They are a condition, never a preference. */
+    val payments: Set<PlaceAttribute>
+        get() = attributes.filterTo(LinkedHashSet()) { it.payment }
+
     /** Leftover words a web search could use (dish or menu words, a name). */
     val webHint: Boolean
         get() = intent == QueryIntent.FIND_PLACE && residualTerms.isNotEmpty()

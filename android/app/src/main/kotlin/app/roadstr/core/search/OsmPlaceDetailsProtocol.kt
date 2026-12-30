@@ -186,7 +186,8 @@ object OsmPlaceDetailsProtocol {
             phone = text("contact:phone", 80) ?: text("phone", 80),
             email = email,
             website = website,
-            acceptsBitcoin = isYes("payment:bitcoin"),
+            // `payment:bitcoin` is the old spelling; no object in OpenStreetMap carries it any more.
+            acceptsBitcoin = isYes("currency:XBT") || isYes("payment:onchain") || isYes("payment:bitcoin"),
             acceptsLightning = isYes("payment:lightning"),
             access = knownValue("access", accessValues),
             fee = if (kind == OsmPlaceKind.Parking || kind == OsmPlaceKind.ChargingStation) {

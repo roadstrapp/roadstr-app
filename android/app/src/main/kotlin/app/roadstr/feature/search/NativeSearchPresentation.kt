@@ -1,5 +1,6 @@
 package app.roadstr.feature.search
 
+import app.roadstr.core.discovery.OpeningWarning
 import app.roadstr.core.discovery.web.SearxngCapability
 import app.roadstr.core.discovery.ExploreCategory
 import app.roadstr.core.format.UnitFormatter
@@ -125,6 +126,7 @@ data class NativeSearchResultPresentation(
     val distanceLabel: String?,
     val position: SearchResponsePoint,
     val transitStop: TransitStopReference? = null,
+    val openingWarning: OpeningWarning? = null,
 )
 
 data class NativeSearchFavoritePresentation(
@@ -229,6 +231,7 @@ object NativeSearchPresenter {
             distanceLabel = distance,
             position = value.position,
             transitStop = value.transitStop,
+            openingWarning = value.openingWarning,
         )
     }
 

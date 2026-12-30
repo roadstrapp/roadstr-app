@@ -95,4 +95,18 @@ class OpeningHoursParityTest {
         assertEquals(OpenState.OPEN, overnightStatus.state)
         assertEquals(LocalDateTime.of(2024, 1, 2, 2, 0), overnightStatus.nextChange)
     }
+
+    @Test
+    fun `a public holiday rule matters only on days that may be one`() {
+        val raw = "Mo-Fr 08:20-19:05, Sa 08:20-12:35; Su,PH off"
+        fun at(month: Int, day: Int) = OpeningHours.evaluate(raw, LocalDateTime.of(2026, month, day, 10, 0)).state
+        assertEquals(OpenState.OPEN, at(10, 5))
+        assertEquals(OpenState.CLOSED, at(10, 4))
+        // Good Friday, Easter Monday, Christmas.
+        for ((month, day) in listOf(4 to 3, 4 to 6, 12 to 25)) assertEquals(OpenState.UNKNOWN, at(month, day))
+        assertEquals(OpenState.OPEN, at(4, 7))
+        val monday = LocalDateTime.of(2026, 10, 5, 10, 0)
+        assertEquals(OpenState.OPEN, OpeningHours.evaluate("Mo-Su,PH 09:00-18:00", monday).state)
+        assertEquals(OpenState.UNKNOWN, OpeningHours.evaluate("Mo-Fr 08:00-18:00; SH off", monday).state)
+    }
 }

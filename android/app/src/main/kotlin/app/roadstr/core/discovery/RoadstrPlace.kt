@@ -71,7 +71,8 @@ object PlaceTagPolicy {
         "name", "brand", "operator", "opening_hours", "phone", "contact:phone", "website",
         "contact:website", "cuisine", "wheelchair", "outdoor_seating", "takeaway", "delivery",
         "drive_through", "internet_access", "capacity", "fee", "charge", "access", "description",
-        "maxstay", "parking", "stars", "smoking", "payment:bitcoin", "payment:lightning",
+        "maxstay", "parking", "stars", "smoking", "dog", "currency:XBT", "payment:onchain",
+        "payment:bitcoin", "payment:lightning",
         "amenity", "shop", "tourism", "leisure", "railway", "aeroway", "historic", "office",
         "craft", "healthcare", "natural",
     )

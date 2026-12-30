@@ -113,6 +113,6 @@ in: in, at
 near: near, next to, close to, beside, by the, opposite
 near_dest: near my destination, near the destination, near destination, close to my destination, at my destination, at the destination
 route: along the route, along my route, on the way, on my route, along the way, en route
-filler: the, a, an, of, for, with, and, some, any, good, best, cheap, find, show, search, looking, look, want, need, where, is, are, there, please, i, i m, to, me
+filler: the, a, an, of, for, with, and, some, any, good, best, cheap, looking, look, want, need, where, is, are, there, please, i, i m, to, me
 """
 }

@@ -206,4 +206,11 @@ class OsmPlaceDetailsProtocolTest {
         assertTrue(details.evConnectors.isEmpty())
         assertFalse(details.acceptsBitcoin)
     }
+
+    @Test
+    fun `bitcoin is read from the currency tag in use`() {
+        val details = requireNotNull(OsmPlaceDetailsProtocol.parse(mapOf("amenity" to "cafe", "currency:XBT" to "yes")))
+        assertTrue(details.acceptsBitcoin)
+        assertFalse(details.acceptsLightning)
+    }
 }

@@ -33,6 +33,6 @@ in: v, na
 near: blizu, poleg, ob, nasproti, pri
 near_dest: blizu cilja, ob cilju, v bližini cilja, v cilju, blizu mojega cilja
 route: vzdolž poti, na poti, med potjo, vzdolž ceste, na moji poti
-filler: in, z, s, za, ki, kje, poišči, iščem, želim, potrebujem, dober, dobra, dobro, najboljši, poceni, je, so, kakšen
+filler: in, z, s, za, ki, kje, poišči, želim, potrebujem, dober, dobra, dobro, najboljši, poceni, je, so, kakšen
 """
 }

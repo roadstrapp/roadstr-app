@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.roadstr.core.discovery.OpeningWarning
 import app.roadstr.R
 import app.roadstr.core.discovery.ExploreCategory
 
@@ -170,6 +171,9 @@ fun NativeSearchOverlay(
                             title = result.title,
                             subtitle = result.subtitle,
                             trailing = result.distanceLabel,
+                            warning = result.openingWarning?.let {
+                                androidx.compose.ui.res.stringResource(it.textResource())
+                            },
                             onClick = { onSelectResult(result) },
                         )
                     }
@@ -390,10 +394,12 @@ private fun SearchRow(
     title: String,
     subtitle: String,
     trailing: String?,
+    warning: String? = null,
     onClick: () -> Unit,
 ) {
     val description = listOfNotNull(
         title,
+        warning,
         subtitle.takeIf(String::isNotEmpty),
         trailing,
     ).joinToString(", ")
@@ -431,6 +437,13 @@ private fun SearchRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (warning != null) {
+                    Text(
+                        text = "◷ $warning",
+                        color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -623,6 +636,12 @@ private fun SearchNoticeRow(notice: NativeSearchNotice) {
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+@StringRes
+internal fun OpeningWarning.textResource(): Int = when (this) {
+    OpeningWarning.CLOSED_ON_ARRIVAL -> R.string.native_opening_closed_on_arrival
+    OpeningWarning.CLOSED_THEN -> R.string.native_opening_closed_then
 }
 
 @StringRes

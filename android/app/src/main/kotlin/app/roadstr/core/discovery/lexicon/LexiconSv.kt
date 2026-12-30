@@ -32,6 +32,6 @@ in: i, på
 near: nära, bredvid, vid, intill, i närheten av
 near_dest: nära destinationen, vid destinationen, i närheten av destinationen, nära min destination, vid målet, nära målet
 route: längs rutten, på rutten, på vägen, längs vägen, på min rutt, längs min rutt, under resan
-filler: en, ett, den, det, de, av, och, med, för, som, var, hitta, söka, jag, vill, behöver, bra, bästa, billig, billiga, finns, är
+filler: en, ett, den, det, de, av, och, med, för, som, var, söka, jag, vill, behöver, bra, bästa, billig, billiga, finns, är
 """
 }

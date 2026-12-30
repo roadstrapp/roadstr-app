@@ -1,6 +1,9 @@
 package app.roadstr.core.time
 
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.MonthDay
+import java.time.temporal.ChronoUnit
 
 enum class OpenState { OPEN, CLOSED, UNKNOWN }
 
@@ -12,7 +15,9 @@ data class OpeningStatus(val state: OpenState, val nextChange: LocalDateTime?) {
 
 /**
  * Conservative parser for the common OpenStreetMap opening_hours subset.
- * Unsupported constructs return UNKNOWN, matching the Flutter safety policy.
+ * Unsupported constructs return UNKNOWN. So does a rule for public holidays (`PH off`) on a day that
+ * is a holiday in many countries; on any other day the rest of the hours is used, since the app does
+ * not know national holidays and most places with hours carry such a rule.
  */
 object OpeningHours {
     private val days = mapOf(
@@ -40,7 +45,14 @@ object OpeningHours {
         "\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|week|sunrise|sunset|dawn|dusk|easter)\\b|\"|\\[",
         RegexOption.IGNORE_CASE,
     )
-    private val holiday = Regex("\\b(?:PH|SH)\\b", RegexOption.IGNORE_CASE)
+    private val publicHoliday = Regex("\\bPH\\b", RegexOption.IGNORE_CASE)
+    private val schoolHoliday = Regex("\\bSH\\b", RegexOption.IGNORE_CASE)
+
+    /** New Year, Epiphany, Labour Day, Assumption, All Saints, Immaculate Conception, Christmas. */
+    private val commonHolidays = setOf(
+        MonthDay.of(1, 1), MonthDay.of(1, 6), MonthDay.of(5, 1), MonthDay.of(8, 15),
+        MonthDay.of(11, 1), MonthDay.of(12, 8), MonthDay.of(12, 25), MonthDay.of(12, 26),
+    )
     private val separators = Regex("[\\s;,]+")
     private val clock = Regex("^(\\d{1,2}):(\\d{2})$")
 
@@ -50,7 +62,11 @@ object OpeningHours {
         if (input == "24/7" || input == "00:00-24:00" || input == "Mo-Su 00:00-24:00") {
             return OpeningStatus(OpenState.OPEN, null)
         }
-        if (tooComplex.containsMatchIn(input) || holiday.containsMatchIn(input)) {
+        if (tooComplex.containsMatchIn(input) || schoolHoliday.containsMatchIn(input)) {
+            return OpeningStatus.Unknown
+        }
+        // Below, a PH selector names no weekday and so changes nothing.
+        if (publicHoliday.containsMatchIn(input) && isCommonHoliday(now.toLocalDate())) {
             return OpeningStatus.Unknown
         }
 
@@ -137,6 +153,24 @@ object OpeningHours {
         return OpeningStatus(OpenState.CLOSED, null)
     }
 
+    private fun isCommonHoliday(date: LocalDate): Boolean {
+        if (MonthDay.from(date) in commonHolidays) return true
+        val fromEaster = ChronoUnit.DAYS.between(easter(date.year), date)
+        return fromEaster in GOOD_FRIDAY..EASTER_MONDAY
+    }
+
+    /** Easter Sunday of the Gregorian calendar (Meeus, Jones and Butcher). */
+    private fun easter(year: Int): LocalDate {
+        val a = year % 19
+        val b = year / 100
+        val c = year % 100
+        val h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30
+        val l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7
+        val m = (a + 11 * h + 22 * l) / 451
+        val day = h + l - 7 * m + 114
+        return LocalDate.of(year, day / 31, day % 31 + 1)
+    }
+
     private fun followCloseAfterMidnight(
         week: List<List<Interval>>,
         today: Int,
@@ -198,4 +232,6 @@ object OpeningHours {
     }
 
     private const val MINUTES_PER_DAY = 1440
+    private const val GOOD_FRIDAY = -2L
+    private const val EASTER_MONDAY = 1L
 }

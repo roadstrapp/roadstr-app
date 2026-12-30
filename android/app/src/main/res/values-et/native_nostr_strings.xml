@@ -118,6 +118,8 @@
     <string name="native_offline_size_checked_before_download">Exact size is checked before download.</string>
     <string name="native_offline_visual_maps_body">Map packages draw the visible map without a network connection. They are separate from offline routing and may be installed independently. VersaTiles Shortbread packages include vector data; the catalogue must also identify a compatible Roadstr style and its offline assets.</string>
     <string name="native_offline_visual_maps_title">Visual offline maps</string>
+    <string name="native_opening_closed_on_arrival">Kohale jõudes tõenäoliselt suletud</string>
+    <string name="native_opening_closed_then">Soovitud ajal suletud</string>
     <string name="native_parking_removed">Parkimiskoht eemaldatud</string>
     <string name="native_parking_save_here">Salvesta parkimine siia</string>
     <string name="native_parking_saved">Parkimiskoht salvestatud</string>

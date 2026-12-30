@@ -13,6 +13,8 @@ data class DiscoveryRequest(
     val now: LocalDateTime,
     /** The route being driven, for "along my route"; empty when there is none. */
     val route: List<GeoPoint> = emptyList(),
+    /** How fast that route is driven on average, to tell when a place along it is reached. */
+    val routeSecondsPerMeter: Double? = null,
 ) {
     // Positions and the typed text stay out of logs.
     override fun toString(): String = "DiscoveryRequest(intent=${query.intent})"

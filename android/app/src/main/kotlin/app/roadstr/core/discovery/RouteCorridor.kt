@@ -11,6 +11,15 @@ import app.roadstr.core.geo.GeoPoint
 object RouteCorridor {
     const val DEFAULT_AHEAD_METERS = 30_000.0
     const val DEFAULT_BUFFER_METERS = 1_000
+    const val DEFAULT_VERTICES = 24
+
+    /**
+     * For things so rare that a short stretch almost never has one, such as a café that takes
+     * Lightning: the rest of the trip, and further to the side.
+     */
+    const val SPARSE_AHEAD_METERS = 1_500_000.0
+    const val SPARSE_BUFFER_METERS = 5_000
+    const val SPARSE_VERTICES = SearchArea.MAX_CORRIDOR_VERTICES
     const val MIN_AHEAD_METERS = 200.0
     const val MAX_OFF_ROUTE_METERS = 3_000.0
     private const val FIRST_TOLERANCE_METERS = 10.0
@@ -53,14 +62,19 @@ object RouteCorridor {
         from: GeoPoint,
         aheadMeters: Double = DEFAULT_AHEAD_METERS,
         bufferMeters: Int = DEFAULT_BUFFER_METERS,
+        maxVertices: Int = DEFAULT_VERTICES,
     ): SearchArea.Corridor? {
+        val line = lineAhead(route, from, aheadMeters) ?: return null
+        return SearchArea.Corridor(simplify(line, maxVertices).points, bufferMeters)
+    }
+
+    /** The same stretch in full detail, for measuring places against it on the phone. */
+    fun lineAhead(route: List<GeoPoint>, from: GeoPoint, aheadMeters: Double): List<GeoPoint>? {
         if (route.size < 2 || route.any { !it.latitude.isFinite() || !it.longitude.isFinite() }) return null
         val start = nearestSegment(route, from) ?: return null
         if (start.distanceMeters > MAX_OFF_ROUTE_METERS) return null
         val line = cut(route, start.index, start.fraction, aheadMeters)
-        if (lengthMeters(line) < MIN_AHEAD_METERS) return null
-        val simplified = simplify(line, SearchArea.MAX_CORRIDOR_VERTICES)
-        return SearchArea.Corridor(simplified.points, bufferMeters)
+        return if (lengthMeters(line) < MIN_AHEAD_METERS) null else line
     }
 
     /**

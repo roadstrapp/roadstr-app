@@ -33,6 +33,6 @@ in: în, la
 near: lângă, aproape de, în apropierea, în apropiere de, vizavi de, alături de, în preajma
 near_dest: lângă destinație, în apropierea destinației, aproape de destinație, la destinație, lângă destinația mea
 route: pe traseu, pe rută, de-a lungul traseului, pe drum, pe drumul meu, în drum, pe parcurs
-filler: un, o, niște, de, din, și, cu, pentru, care, unde, caut, găsește, vreau, bun, bună, cel, cea, mai, ieftin, este, sunt, există
+filler: un, o, niște, de, din, și, cu, pentru, care, unde, vreau, bun, bună, cel, cea, mai, ieftin, este, sunt
 """
 }

@@ -1,6 +1,8 @@
 package app.roadstr.service.discovery
 
 import app.roadstr.core.discovery.AreaGeocoding
+import app.roadstr.core.discovery.CategoryGroup
+import app.roadstr.core.discovery.Cuisine
 import app.roadstr.core.discovery.DiscoveryNotice
 import app.roadstr.core.discovery.DiscoveryOutcome
 import app.roadstr.core.discovery.DiscoveryDeduplicator
@@ -12,6 +14,8 @@ import app.roadstr.core.discovery.LocationConstraint
 import app.roadstr.core.discovery.NaturalPlaceQuery
 import app.roadstr.core.discovery.OverpassDiscoveryQuery
 import app.roadstr.core.discovery.OverpassPlaceParser
+import app.roadstr.core.discovery.PlaceAttribute
+import app.roadstr.core.discovery.PlaceCategory
 import app.roadstr.core.discovery.PlaceDiscovery
 import app.roadstr.core.discovery.QueryIntent
 import app.roadstr.core.discovery.RoadstrPlace
@@ -27,6 +31,8 @@ import app.roadstr.service.network.NativeSearchHttpTransport
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.floor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Resolves the search area with Nominatim and fetches matching OpenStreetMap places from
@@ -69,10 +75,12 @@ class NativeDiscoveryService(
         start: SearchArea,
         notices: MutableSet<DiscoveryNotice>,
     ): DiscoveryOutcome {
-        val exactLocal = fetch(request, start, constrained = true)
-        val needsLoosePass = request.query.attributes.isNotEmpty() || request.query.cuisines.isNotEmpty()
+        val exact = exactTerms(request.query)
+        val loose = looseTerms(request.query)
+        val exactLocal = fetch(request, start, exact)
+        val needsLoosePass = loose != exact
         val looseLocal = if (needsLoosePass) {
-            optionalFetch(request, start, constrained = false).orEmpty()
+            optionalFetch(request, start, loose).orEmpty()
         } else {
             emptyList()
         }
@@ -82,7 +90,7 @@ class NativeDiscoveryService(
         // proven by Overpass. A bounded fallback pass supplies a clearly
         // separated external band; it never replaces or outranks local POIs.
         val external = if (start is SearchArea.AdminArea && local.size < EXTERNAL_LOOKUP_BELOW) {
-            optionalFetch(request, start.fallback, constrained = false).orEmpty()
+            optionalFetch(request, start.fallback, loose).orEmpty()
         } else {
             emptyList()
         }
@@ -92,17 +100,19 @@ class NativeDiscoveryService(
         // Automatic widening remains only for implicit proximity searches.
         // Explicit map/city contexts keep the exact area the person selected.
         val circle = start as? SearchArea.Circle
+        val wideRadius = if (request.query.payments.isEmpty()) WIDE_RADIUS_METERS else SPARSE_RADIUS_METERS
         if (
             combined.size < MIN_RESULTS &&
             circle != null &&
+            request.query.limit == null &&
             (
                 !request.query.locationExplicit ||
                     request.query.location == LocationConstraint.CurrentLocation
             ) &&
-            circle.radiusMeters < WIDE_RADIUS_METERS
+            circle.radiusMeters < wideRadius
         ) {
-            val widerArea = SearchArea.Circle(circle.center, WIDE_RADIUS_METERS)
-            optionalFetch(request, widerArea, constrained = false)?.let { wider ->
+            val widerArea = SearchArea.Circle(circle.center, wideRadius)
+            optionalFetch(request, widerArea, loose)?.let { wider ->
                 area = widerArea
                 notices += DiscoveryNotice.WIDENED
                 combined = DiscoveryDeduplicator.merge(combined + wider)
@@ -119,7 +129,7 @@ class NativeDiscoveryService(
         )
     }
 
-    private fun outcome(
+    private suspend fun outcome(
         request: DiscoveryRequest,
         area: SearchArea,
         places: List<RoadstrPlace>,
@@ -128,21 +138,24 @@ class NativeDiscoveryService(
         exactIds: Set<String>?,
     ): DiscoveryOutcome {
         val query = request.query
-        val route = (area as? SearchArea.Corridor)?.points
-        val ranked = DiscoveryRanking.rank(
-            places = places,
-            query = query,
-            anchor = area.center,
-            device = request.device,
-            now = request.now,
-            route = route,
-            localIds = localIds,
-            exactIds = exactIds,
-        )
+        val ranked = withContext(Dispatchers.Default) {
+            DiscoveryRanking.rank(
+                places = places,
+                query = query,
+                anchor = area.center,
+                device = request.device,
+                now = request.now,
+                route = (area as? SearchArea.Corridor)?.let { rankingRoute(request, aheadMeters(request)) ?: it.points },
+                trip = rankingRoute(request, RouteCorridor.SPARSE_AHEAD_METERS),
+                routeSecondsPerMeter = request.routeSecondsPerMeter,
+                localIds = localIds,
+                exactIds = exactIds,
+            )
+        }
         if (query.attributes.isNotEmpty() && ranked.size < FEW_TAGGED_BELOW) {
             notices += DiscoveryNotice.FEW_TAGGED
         }
-        if (query.openNow && ranked.any { it.open == app.roadstr.core.time.OpenState.UNKNOWN }) {
+        if (query.wantsOpen && ranked.any { it.open == app.roadstr.core.time.OpenState.UNKNOWN }) {
             notices += DiscoveryNotice.OPEN_HOURS_UNKNOWN
         }
         return if (ranked.isEmpty()) {
@@ -161,8 +174,15 @@ class NativeDiscoveryService(
         if (!query.locationExplicit && guess != null) {
             guarded { geocodeNamed(request, guess, emptyList(), strict = true) }?.let { return it }
         }
+        // "Open when I get there" or "add a stop" during a trip, with no other place named, means on the way.
+        if ((query.openOnArrival || query.onTheWay) && !query.locationExplicit) {
+            routeCorridor(request)?.let {
+                notices += DiscoveryNotice.ROUTE_AHEAD
+                return it
+            }
+        }
         return when (val location = query.location) {
-            LocationConstraint.CurrentLocation -> around(request.device ?: request.mapCenter)
+            LocationConstraint.CurrentLocation -> around(request.device ?: request.mapCenter, radius(query))
             LocationConstraint.MapCenter -> around(request.mapCenter ?: request.device)
             LocationConstraint.Destination -> around(request.destination ?: request.device)
             LocationConstraint.RouteCorridor -> routeArea(request, notices)
@@ -173,19 +193,54 @@ class NativeDiscoveryService(
     }
 
     /** The stretch of the route still ahead; without a usable route the search stays around the user and says so. */
-    private fun routeArea(request: DiscoveryRequest, notices: MutableSet<DiscoveryNotice>): SearchArea? {
-        val from = request.device ?: request.mapCenter
-        val corridor = from?.let { RouteCorridor.ahead(request.route, it) }
+    private suspend fun routeArea(request: DiscoveryRequest, notices: MutableSet<DiscoveryNotice>): SearchArea? {
+        val corridor = routeCorridor(request)
         if (corridor != null) {
             notices += DiscoveryNotice.ROUTE_AHEAD
             return corridor
         }
         notices += DiscoveryNotice.ROUTE_UNSUPPORTED
-        return around(from)
+        return around(request.device ?: request.mapCenter)
     }
 
-    private fun around(point: GeoPoint?): SearchArea? =
-        point?.let { SearchArea.Circle(it, DEFAULT_RADIUS_METERS) }
+    private suspend fun routeCorridor(request: DiscoveryRequest): SearchArea.Corridor? {
+        val from = request.device ?: request.mapCenter ?: return null
+        val sparse = request.query.payments.isNotEmpty()
+        return withContext(Dispatchers.Default) {
+            RouteCorridor.ahead(
+                route = request.route,
+                from = from,
+                aheadMeters = aheadMeters(request),
+                bufferMeters = bufferMeters(request.query),
+                maxVertices = if (sparse) RouteCorridor.SPARSE_VERTICES else RouteCorridor.DEFAULT_VERTICES,
+            )
+        }
+    }
+
+    private fun aheadMeters(request: DiscoveryRequest): Double =
+        if (request.query.payments.isEmpty()) RouteCorridor.DEFAULT_AHEAD_METERS else RouteCorridor.SPARSE_AHEAD_METERS
+
+    /** The query line is coarse on a long trip; distances and arrival times need a finer one. */
+    private fun rankingRoute(request: DiscoveryRequest, aheadMeters: Double): List<GeoPoint>? {
+        val from = request.device ?: request.mapCenter ?: return null
+        val line = RouteCorridor.lineAhead(request.route, from, aheadMeters)
+        return line?.let { RouteCorridor.simplify(it, RANKING_VERTICES).points }
+    }
+
+    private fun around(point: GeoPoint?, radiusMeters: Int = DEFAULT_RADIUS_METERS): SearchArea? =
+        point?.let { SearchArea.Circle(it, radiusMeters) }
+
+    /** "Within 20 km" looks that far; a shorter limit only filters, so that something near can still be shown. */
+    private fun radius(query: NaturalPlaceQuery): Int =
+        query.limit?.reachMeters?.coerceIn(DEFAULT_RADIUS_METERS.toDouble(), SearchArea.MAX_RADIUS_METERS.toDouble())
+            ?.toInt() ?: DEFAULT_RADIUS_METERS
+
+    /** A detour is out and back, so half of it is the distance to the side. */
+    private fun bufferMeters(query: NaturalPlaceQuery): Int {
+        if (query.payments.isNotEmpty()) return RouteCorridor.SPARSE_BUFFER_METERS
+        val wanted = (query.limit?.reachMeters ?: 0.0) / 2
+        return wanted.coerceIn(RouteCorridor.DEFAULT_BUFFER_METERS.toDouble(), SearchArea.MAX_BUFFER_METERS.toDouble()).toInt()
+    }
 
     private suspend fun geocodeNamed(
         request: DiscoveryRequest,
@@ -247,18 +302,42 @@ class NativeDiscoveryService(
         return AreaGeocoding.parse(response.bodyUtf8).also { areaCache.put(key, it) }
     }
 
+    /** What one Overpass query asks for, apart from where. */
+    private data class Terms(
+        val categories: List<PlaceCategory>,
+        val attributes: Set<PlaceAttribute>,
+        val cuisines: Set<Cuisine>,
+    )
+
+    private fun exactTerms(query: NaturalPlaceQuery) = Terms(query.categories, query.attributes, query.cuisines)
+
+    /**
+     * The second, wider question. An untagged restaurant may well have vegan dishes, so those
+     * conditions are dropped; an untagged café does not take Bitcoin, so a way of paying stays and
+     * the kind of place is relaxed instead: another place to eat or drink that does take it.
+     */
+    private fun looseTerms(query: NaturalPlaceQuery): Terms {
+        if (query.payments.isEmpty()) return Terms(query.categories, emptySet(), emptySet())
+        val refreshments = PlaceCategory.members(CategoryGroup.EAT) + PlaceCategory.members(CategoryGroup.DRINK)
+        val categories = if (query.categories.any { it in refreshments }) {
+            (query.categories + refreshments).distinct().sorted()
+        } else {
+            query.categories
+        }
+        return Terms(categories, query.payments, emptySet())
+    }
+
     private suspend fun fetch(
         request: DiscoveryRequest,
         area: SearchArea,
-        constrained: Boolean,
+        terms: Terms,
     ): List<RoadstrPlace> {
-        val query = request.query
         val text = OverpassDiscoveryQuery.build(
-            categories = query.categories,
-            attributes = if (constrained) query.attributes else emptySet(),
-            cuisines = if (constrained) query.cuisines else emptySet(),
+            categories = terms.categories,
+            attributes = terms.attributes,
+            cuisines = terms.cuisines,
             area = area,
-            limit = DISCOVERY_RESULT_LIMIT,
+            limit = if (request.query.payments.isEmpty()) DISCOVERY_RESULT_LIMIT else SPARSE_RESULT_LIMIT,
         )
         val elements = overpass(text)
         val origin = request.device ?: area.center
@@ -269,9 +348,9 @@ class NativeDiscoveryService(
     private suspend fun optionalFetch(
         request: DiscoveryRequest,
         area: SearchArea,
-        constrained: Boolean,
+        terms: Terms,
     ): List<RoadstrPlace>? = try {
-        fetch(request, area, constrained)
+        fetch(request, area, terms)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: DiscoveryProviderUnavailable) {
@@ -320,6 +399,11 @@ class NativeDiscoveryService(
         private const val DISCOVERY_RESULT_LIMIT = OverpassDiscoveryQuery.DEFAULT_LIMIT * 2
         const val DEFAULT_RADIUS_METERS = 5_000
         const val WIDE_RADIUS_METERS = 12_000
+
+        /** Places that take Bitcoin are few: look as far as a deliberate drive. */
+        const val SPARSE_RADIUS_METERS = 30_000
+        private const val SPARSE_RESULT_LIMIT = 400
+        private const val RANKING_VERTICES = 600
         const val REFERENCE_RADIUS_METERS = 1_500
         const val REFERENCE_LIMIT = 20
         const val MIN_RESULTS = 3

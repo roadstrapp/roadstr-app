@@ -118,6 +118,8 @@
     <string name="native_offline_size_checked_before_download">La dimensione esatta viene verificata prima del download.</string>
     <string name="native_offline_visual_maps_body">I pacchetti mappa mostrano la cartografia senza connessione. Sono separati dal routing offline e si possono installare indipendentemente. I pacchetti VersaTiles Shortbread contengono dati vettoriali: il catalogo deve indicare anche uno stile Roadstr compatibile e i relativi asset offline.</string>
     <string name="native_offline_visual_maps_title">Mappe visive offline</string>
+    <string name="native_opening_closed_on_arrival">Probabilmente chiuso al tuo arrivo</string>
+    <string name="native_opening_closed_then">Chiuso nell\'orario richiesto</string>
     <string name="native_parking_removed">Posto auto rimosso</string>
     <string name="native_parking_save_here">Salva parcheggio qui</string>
     <string name="native_parking_saved">Posto auto salvato</string>

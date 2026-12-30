@@ -1,0 +1,416 @@
+# Requests people make, and what the parser must understand. One per line: language, request, meaning.
+# To teach the app a new way of saying something: add the line here, run RequestCorpusTest, then add the
+# missing building block (not the sentence) to LexiconRequests.kt.
+# Meaning: kind of place (or ANY), attributes and cuisines, then @me @route @dest @in:… @near:… for where,
+# open / open=arrival / open=SUNDAY / open=22:00 for when, max=5000m / max=5min, stop. name=… is a name or an address.
+
+# Published by Google (Maps, Gemini) and Waze
+en	Find me a cafe near my destination that serves tiramisu.	CAFE @dest
+en	Restaurants nearby	RESTAURANT @me
+en	Is there a budget-friendly restaurant with vegan options along my route, something within a couple miles?	RESTAURANT VEGAN @route max=3219m
+en	Ok Google, find gas stations	FUEL
+en	Find me a coffee shop that’s open right now	CAFE open
+en	Find me parking close to Grand Mall	PARKING @near:Grand Mall
+en	Find me a gas station nearby with the lowest prices.	FUEL @me
+en	Find open coffee shops with a drive-thru	CAFE DRIVE_THROUGH open
+en	Find a gas station nearby with cheap premium fuel	FUEL @me
+it	trova un posto che faccia colazioni abbondanti e che sia aperto adesso	EAT open
+it	Cerca ristoranti di pesce nelle vicinanze	RESTAURANT SEAFOOD @me
+it	aggiungi una sosta per un bar che non allunghi il viaggio di più di cinque minuti	DRINK max=5min stop
+
+# The request this started from, said in other ways
+en	Find me a café that takes Lightning and will still be open when I get there	CAFE LIGHTNING open=arrival
+en	coffee along the route, still open by the time I arrive, pay with bitcoin	CAFE BITCOIN @route open=arrival
+en	any cafe on my way that won't be closed when I get there?	CAFE @route open=arrival
+en	a pub that doesn't close before I get there	PUB open=arrival
+en	pharmacy I can reach before it closes	PHARMACY open=arrival
+it	trovami un caffè che accetta lightning e che sia ancora aperto quando arrivo	CAFE LIGHTNING open=arrival
+it	c'è una farmacia aperta per quando arrivo?	PHARMACY open=arrival
+it	un ristorante lungo il viaggio che non sia chiuso al mio arrivo	RESTAURANT @route open=arrival
+it	un tabaccaio prima che chiuda	TOBACCO open=arrival
+it	dove posso pagare in bitcoin qui vicino	ANY BITCOIN @me
+de	Finde mir ein Café, das noch offen ist, wenn ich ankomme	CAFE open=arrival
+de	Restaurant auf dem Weg, das bei meiner Ankunft noch geöffnet hat	RESTAURANT @route open=arrival
+fr	Trouve-moi une pharmacie encore ouverte quand j'arrive	PHARMACY open=arrival
+fr	un café sur mon chemin qui accepte bitcoin, ouvert à mon arrivée	CAFE BITCOIN @route open=arrival
+es	Búscame una cafetería que siga abierta cuando llegue	CAFE open=arrival
+es	farmacia abierta a mi llegada en la ruta	PHARMACY @route open=arrival
+pt	Encontra um café que ainda esteja aberto quando eu chegar	CAFE open=arrival
+nl	Zoek een café dat nog open is als ik aankom	DRINK open=arrival
+sv	hitta apotek som är öppet när jag kommer fram	PHARMACY open=arrival
+pl	znajdź aptekę otwartą kiedy dotrę	PHARMACY open=arrival
+ru	найди мне аптеку открыто когда я приеду	PHARMACY open=arrival
+
+# Days and hours
+en	supermarket open on Sunday	SUPERMARKET open=SUNDAY
+en	pharmacy open at 10pm	PHARMACY open=22:00
+en	restaurants open until 11:30 pm	RESTAURANT open=<23:30
+en	pub open late	PUB open=23:00
+en	is there a supermarket open tomorrow at 8 am	SUPERMARKET open=+1,08:00
+en	bakery open tomorrow	BAKERY open=+1
+en	restaurant open tonight near me	RESTAURANT @me open=+0,21:00
+it	supermercato aperto la domenica	SUPERMARKET open=SUNDAY
+it	supermercati aperti domenica sera	SUPERMARKET open=SUNDAY
+it	farmacia aperta alle 22	PHARMACY open=22:00
+it	pizzeria aperta dopo le 23:30	EAT PIZZA open=23:30
+it	benzinaio aperto domani alle 7	FUEL open=+1,07:00?
+it	pub aperto fino a tardi	PUB open=23:00
+it	dove mangiare stasera	EAT open=+0,21:00
+de	Supermarkt sonntags geöffnet	SUPERMARKET open=SUNDAY
+de	Apotheke offen bis 20 Uhr	PHARMACY open=<20:00
+fr	boulangerie ouverte dimanche	BAKERY open=SUNDAY
+fr	restaurant ouvert après 22h	RESTAURANT open=22:00
+es	supermercado abierto el domingo	SUPERMARKET open=SUNDAY
+es	farmacia abierta a las 21:30	PHARMACY open=21:30
+pt	supermercado aberto ao domingo	SUPERMARKET open=SUNDAY
+nl	supermarkt open op zondag	SUPERMARKET open=SUNDAY
+
+# How far, how much of a detour
+en	petrol station within 10 km	FUEL max=10000m
+en	coffee no more than 5 minutes off my route	CAFE @route max=5min
+en	hotel within 2.5 miles of here	HOTEL @me max=4023m
+en	ev charger within walking distance	CHARGING_STATION @me
+it	benzinaio entro 5 km	FUEL max=5000m
+it	ristorante a meno di 10 minuti da qui	RESTAURANT @me max=10min
+it	parcheggio a 500 metri	PARKING max=500m
+it	un distributore lungo il percorso senza deviare troppo	FUEL @route
+it	colonnina entro 2,5 km	CHARGING_STATION max=2500m
+de	Tankstelle im Umkreis von 5 km	FUEL max=5000m
+fr	station service à moins de 3 km	FUEL max=3000m
+es	gasolinera a menos de 5 km	FUEL max=5000m
+pt	farmácia a menos de 2 km	PHARMACY max=2000m
+nl	tankstation binnen 5 km	FUEL max=5000m
+
+# On the way, stops, commands
+en	add a stop at a gas station	FUEL stop
+en	stop for coffee	CAFE stop
+en	I need gas	FUEL
+en	where can I charge my car on the way	CHARGING_STATION @route
+en	toilets before I get there	TOILETS stop
+en	where can I park near the station	PARKING @near:station
+en	take me to the nearest hospital	HOSPITAL @me
+en	dog friendly cafe near me	CAFE DOGS @me
+it	fermiamoci a mangiare qualcosa	EAT stop
+it	ho fame	EAT
+it	devo fare benzina	FUEL
+it	sono in riserva	FUEL
+it	portami al benzinaio più vicino	FUEL @me
+it	dov'è il bancomat più vicino?	ATM @me
+it	devo prelevare	ATM
+it	dove posso parcheggiare vicino alla stazione	PARKING @near:stazione
+it	un bagno lungo la strada	TOILETS @route
+it	autogrill con wifi	FUEL WIFI
+it	farmacia di turno	PHARMACY
+it	ristorante economico per cani ammessi in zona	RESTAURANT DOGS @me
+it	hotel vicino a dove vado	HOTEL @dest
+it	tabacchi aperto adesso	TOBACCO open
+it	cartoleria a Verona	STATIONERY @in:Verona
+de	Ich habe Hunger	EAT
+de	wo kann ich tanken	FUEL
+de	bring mich zur nächsten Apotheke	PHARMACY @me
+fr	j'ai faim	EAT
+fr	où puis-je me garer	PARKING
+fr	je cherche une station service sur mon trajet	FUEL @route
+es	tengo hambre	EAT
+es	¿dónde puedo aparcar?	PARKING
+es	añade una parada en una gasolinera	FUEL stop
+pt	estou com fome	EAT
+pt	onde posso estacionar	PARKING
+nl	ik heb honger	EAT
+nl	waar kan ik parkeren	PARKING
+
+# Written after the vocabulary, to see what it does with words it was not made from
+en	can you get me to a pharmacy that will be open when we arrive please	PHARMACY open=arrival
+en	we're starving, anything good on the way?	EAT @route
+en	need a restroom asap	TOILETS
+en	closest atm	ATM @me
+en	find a vegetarian place in Bologna	EAT VEGETARIAN @in:Bologna
+en	is any bakery open right now around here	BAKERY @me open
+en	gas along my route within 2 miles	FUEL @route max=3219m
+en	hotels near the airport	HOTEL @near:airport
+en	somewhere to eat with outdoor seating near me	EAT OUTDOOR_SEATING @me
+en	which supermarkets are open on Sunday morning	SUPERMARKET open=SUNDAY
+en	show me charging stations on my way to Milan	CHARGING_STATION @route
+en	pizza place that takes btc	EAT BITCOIN PIZZA
+it	mi porti in un ristorante vegano in centro	RESTAURANT VEGAN @in:centro
+it	sai se c'è un supermercato aperto qui vicino?	SUPERMARKET @me open
+it	vorrei un gelato	ICE_CREAM
+it	siamo in viaggio e cerchiamo un hotel	HOTEL @route
+it	trovami una farmacia che chiude dopo le 20	PHARMACY open=20:00
+it	bar che prende satoshi sulla strada	DRINK BITCOIN @route
+it	un posto dove dormire vicino alla destinazione	LODGING @dest
+it	dove posso ricaricare la macchina entro 10 km	CHARGING_STATION max=10000m
+it	officina aperta sabato	CAR_REPAIR open=SATURDAY
+it	mi servono contanti	ATM
+it	parcheggio vicino al Duomo di Milano	PARKING @near:Duomo di Milano
+it	pizzeria senza glutine aperta stasera	EAT GLUTEN_FREE PIZZA open=+0,21:00
+de	ich brauche dringend eine Toilette	TOILETS
+de	Gibt es hier in der Nähe einen offenen Supermarkt?	SUPERMARKET @me open
+de	Ladesäule auf der Strecke mit höchstens 5 Minuten Umweg	CHARGING_STATION @route max=5min
+fr	y a-t-il un supermarché ouvert près d'ici ?	SUPERMARKET @me open
+fr	je veux manger une pizza ce soir	EAT PIZZA open=+0,21:00
+fr	borne de recharge sur la route	CHARGING_STATION @route
+es	quiero un restaurante barato por aquí cerca	RESTAURANT @me
+es	necesito un cajero	ATM
+es	hotel con wifi cerca del aeropuerto	HOTEL WIFI @near:aeropuerto
+pt	preciso de abastecer	FUEL
+pt	há alguma farmácia aberta aqui perto?	PHARMACY @me open
+nl	is er een apotheek open in de buurt	PHARMACY @me open
+nl	laadpaal langs de route	CHARGING_STATION @route
+
+en	cafe that closes after 9pm	CAFE open=21:00
+
+# Names and addresses stay what they are, without the command in front
+en	take me to the Colosseum	name=the Colosseum
+en	navigate to 10 Downing Street	name=10 Downing Street
+en	directions to Heathrow Terminal 5	name=Heathrow Terminal 5
+en	US Open	name=US Open
+en	Ruby Tuesday	name=Ruby Tuesday
+en	starbucks near me	name=starbucks
+en	Lightning Ridge	name=Lightning Ridge
+it	portami al Colosseo	name=Colosseo
+it	vai a Via Roma 12, Milano	name=Via Roma 12, Milano
+it	dov'è Piazza Navona	name=Piazza Navona
+it	Via Domenica 5	name=Via Domenica 5
+de	Navigiere zu Marienplatz 1	name=Marienplatz 1
+fr	emmène-moi à Montmartre	name=Montmartre
+es	llévame a la Sagrada Familia	name=la Sagrada Familia
+
+# Every other language: the same nine things (command, need, arrival, day, hour, distance, detour, stop, name)
+en	gas station open 24 hours	FUEL OPEN_24_7
+nl	apotheek open om 22 uur	PHARMACY open=22:00
+it	farmacia aperta alle 10 di sera	PHARMACY open=22:00
+es	farmacia abierta a las 10 de la noche	PHARMACY open=22:00
+bg	заведи ме до най-близката аптека	PHARMACY @me
+bg	гладен съм	EAT
+bg	намери кафене, което е още отворено когато пристигна	CAFE open=arrival
+bg	супермаркет отворен в неделя	SUPERMARKET open=SUNDAY
+bg	аптека отворена в 22 часа	PHARMACY open=22:00
+bg	бензиностанция в радиус от 5 км	FUEL max=5000m
+bg	кафене по маршрута не повече от 5 минути отклонение	CAFE @route max=5min
+bg	добави спирка на бензиностанция	FUEL stop
+bg	заведи ме до Александър Невски	name=Александър Невски
+cs	vezmi mě do nejbližší lékárny	PHARMACY @me
+cs	mám hlad	EAT
+cs	najdi mi kavárnu, která bude ještě otevřená, až dorazím	CAFE open=arrival
+cs	supermarket otevřený v neděli	SUPERMARKET open=SUNDAY
+cs	lékárna otevřená po 22:00	PHARMACY open=22:00
+cs	benzínka do 5 km	FUEL max=5000m
+cs	kavárna na trase, zajížďka maximálně 5 minut	CAFE @route max=5min
+cs	přidej zastávku na kávu	CAFE stop
+cs	naviguj na Karlův most	name=Karlův most
+da	kør mig til nærmeste apotek	PHARMACY @me
+da	jeg er sulten	EAT
+da	find en café der stadig er åben når jeg ankommer	CAFE open=arrival
+da	supermarked åbent på søndag	SUPERMARKET open=SUNDAY
+da	apotek åbent kl. 22	PHARMACY open=22:00
+da	tankstation inden for 5 km	FUEL max=5000m
+da	café på ruten højst 5 minutters omvej	CAFE @route max=5min
+da	tilføj et stop ved en tankstation	FUEL stop
+da	naviger til Den Lille Havfrue	name=Den Lille Havfrue
+el	πήγαινέ με στο πλησιέστερο φαρμακείο	PHARMACY @me
+el	πεινάω	EAT
+el	βρες μου ένα καφέ που θα είναι ανοιχτό όταν φτάσω	CAFE open=arrival
+el	σούπερ μάρκετ ανοιχτό την Κυριακή	SUPERMARKET open=SUNDAY
+el	φαρμακείο ανοιχτό στις 10 μ.μ.	PHARMACY open=22:00
+el	βενζινάδικο μέχρι 5 χλμ	FUEL max=5000m
+el	καφέ στη διαδρομή όχι πάνω από 5 λεπτά παράκαμψη	CAFE @route max=5min
+el	πρόσθεσε στάση σε βενζινάδικο	FUEL stop
+el	πήγαινέ με στην Ακρόπολη	name=Ακρόπολη
+et	leia mulle lähim apteek	PHARMACY @me
+et	kõht on tühi	EAT
+et	leia kohvik, mis on veel avatud kui ma kohale jõuan	CAFE open=arrival
+et	supermarket avatud pühapäeval	SUPERMARKET open=SUNDAY
+et	apteek avatud kell 22	PHARMACY open=22:00
+et	tankla kuni 5 km	FUEL max=5000m
+et	kohvik marsruudil mitte rohkem kui 5 minutit ümbersõitu	CAFE @route max=5min
+et	lisa peatus tanklas	FUEL stop
+et	kus asub Toompea loss	name=Toompea loss
+fi	etsi lähin apteekki	PHARMACY @me
+fi	minulla on nälkä	EAT
+fi	etsi kahvila joka on vielä auki kun saavun	CAFE open=arrival
+fi	supermarket auki sunnuntaina	SUPERMARKET open=SUNDAY
+fi	apteekki auki klo 22	PHARMACY open=22:00
+fi	huoltoasema enintään 5 km päässä	FUEL max=5000m
+fi	kahvila reitin varrella enintään 5 minuuttia kiertotietä	CAFE @route max=5min
+fi	lisää pysähdys huoltoasemalle	FUEL stop
+fi	missä on Suomenlinna	name=Suomenlinna
+ga	tabhair mé chuig an chógaslann is gaire	PHARMACY @me
+ga	tá ocras orm	EAT
+ga	aimsigh caife a bheidh fós oscailte nuair a shroichfidh mé	CAFE open=arrival
+ga	ollmhargadh oscailte dé domhnaigh	SUPERMARKET open=SUNDAY
+ga	cógaslann oscailte ag 22:00	PHARMACY open=22:00
+ga	stáisiún peitril laistigh de 5 km	FUEL max=5000m
+ga	caife ar an mbealach níos lú ná 5 nóiméad	CAFE @route max=5min
+ga	cá bhfuil Caisleán Bhaile Átha Cliath	name=Caisleán Bhaile Átha Cliath
+hr	odvedi me do najbliže ljekarne	PHARMACY @me
+hr	gladan sam	EAT
+hr	nađi mi kafić koji je još otvoren kad stignem	CAFE open=arrival
+hr	supermarket otvoren nedjeljom	SUPERMARKET open=SUNDAY
+hr	ljekarna otvorena do 22 sata	PHARMACY open=<22:00
+hr	benzinska postaja unutar 5 km	FUEL max=5000m
+hr	kafić na ruti ne više od 5 minuta obilaska	CAFE @route max=5min
+hr	dodaj zaustavljanje na benzinskoj	FUEL stop
+hr	odvedi me na Trg bana Jelačića	name=Trg bana Jelačića
+hu	hol van a legközelebbi gyógyszertár	PHARMACY @me
+hu	éhes vagyok	EAT
+hu	keress egy kávézót ami még nyitva van amikor odaérek	CAFE open=arrival
+hu	szupermarket nyitva vasárnap	SUPERMARKET open=SUNDAY
+hu	gyógyszertár nyitva 22 óra után	PHARMACY open=22:00
+hu	benzinkút 5 km-en belül	FUEL max=5000m
+hu	kávézó útközben legfeljebb 5 perc kitérővel	CAFE @route max=5min
+hu	adj hozzá egy megállót benzinkút	FUEL stop
+hu	hol van a Halászbástya	name=a Halászbástya
+ja	一番近い薬局を探して	PHARMACY @me
+ja	お腹が空いた	EAT
+ja	到着時にまだ開いているカフェ	CAFE open=arrival
+ja	日曜日に営業しているスーパー	SUPERMARKET open=SUNDAY
+ja	22時まで営業している薬局	PHARMACY open=<22:00
+ja	午後10時に開いている薬局	PHARMACY open=22:00
+ja	5キロ以内のガソリンスタンド	FUEL max=5000m
+ja	ルート沿いのカフェ 寄り道5分以内	CAFE @route max=5min
+ja	コンビニに立ち寄りたい	CONVENIENCE stop
+ja	東京タワーまで案内して	name=東京タワー
+lt	rask artimiausią vaistinę	PHARMACY @me
+lt	esu alkanas	EAT
+lt	rask kavinę kuri dar dirba kai atvyksiu	CAFE open=arrival
+lt	prekybos centras atidarytas sekmadienį	SUPERMARKET open=SUNDAY
+lt	vaistinė dirba iki 22 val.	PHARMACY open=<22:00
+lt	degalinė ne toliau 5 km	FUEL max=5000m
+lt	kavinė pakeliui ne daugiau kaip 5 minutės aplankos	CAFE @route max=5min
+lt	pridėk sustojimą degalinė	FUEL stop
+lt	kur yra Gedimino pilis	name=Gedimino pilis
+lv	atrodi tuvāko aptieku	PHARMACY @me
+lv	esmu izsalcis	EAT
+lv	atrodi kafejnīcu kas būs vēl atvērta kad ieradīšos	CAFE open=arrival
+lv	lielveikals atvērts svētdien	SUPERMARKET open=SUNDAY
+lv	aptieka atvērta līdz plkst. 22	PHARMACY open=<22:00
+lv	degvielas uzpildes stacija ne vairāk kā 5 km	FUEL max=5000m
+lv	kafejnīca pa ceļam ne vairāk kā 5 minūtes	CAFE @route max=5min
+lv	pievieno pieturu degvielas uzpildes stacija	FUEL stop
+lv	kur ir Melngalvju nams	name=Melngalvju nams
+mt	sibli l-eqreb spiżerija	PHARMACY @me
+mt	jien bil-ġuħ	EAT
+mt	sibli kafetterija li tkun għadha miftuħa meta nasal	CAFE open=arrival
+mt	supermarket miftuħ il-Ħadd	SUPERMARKET open=SUNDAY
+mt	spiżerija miftuħa fl-22:00	PHARMACY open=22:00
+mt	pompa tal-petrol sa 5 km	FUEL max=5000m
+mt	kafetterija matul ir-rotta mhux aktar minn 5 minuti	CAFE @route max=5min
+mt	fejn hu l-Forti Sant'Iermu	name=l-Forti Sant'Iermu
+pl	zawieź mnie do najbliższej apteki	PHARMACY @me
+pl	jestem głodny	EAT
+pl	znajdź mi kawiarnię, która będzie jeszcze otwarta, kiedy dojadę	CAFE open=arrival
+pl	supermarket otwarty w niedzielę	SUPERMARKET open=SUNDAY
+pl	apteka otwarta o 22	PHARMACY open=22:00
+pl	stacja benzynowa w promieniu 5 km	FUEL max=5000m
+pl	kawiarnia po drodze, nie więcej niż pięć minut objazdu	CAFE @route max=5min
+pl	dodaj przystanek na stacji benzynowej	FUEL stop
+pl	jak dojechać do Pałacu Kultury	name=Pałacu Kultury
+ro	du-mă la cea mai apropiată farmacie	PHARMACY @me
+ro	mi-e foame	EAT
+ro	găsește-mi o cafenea care să fie încă deschisă când ajung	CAFE open=arrival
+ro	supermarket deschis duminica	SUPERMARKET open=SUNDAY
+ro	farmacie deschisă la ora 22	PHARMACY open=22:00
+ro	benzinărie pe o rază de 5 km	FUEL max=5000m
+ro	cafenea pe traseu cu un ocol de maxim 5 minute	CAFE @route max=5min
+ro	adaugă o oprire la o benzinărie	FUEL stop
+ro	du-mă la Palatul Parlamentului	name=Palatul Parlamentului
+ru	отвези меня в ближайшую аптеку	PHARMACY @me
+ru	хочу есть	EAT
+ru	найди кафе, которое ещё будет открыто, когда я приеду	CAFE open=arrival
+ru	супермаркет открыт в воскресенье	SUPERMARKET open=SUNDAY
+ru	аптека открыта в 10 вечера	PHARMACY open=22:00
+ru	заправка в радиусе 5 км	FUEL max=5000m
+ru	кафе по пути, крюк не больше пяти минут	CAFE @route max=5min
+ru	добавь остановку на заправке	FUEL stop
+ru	где находится Красная площадь	name=Красная площадь
+sk	zober ma do najbližšej lekárne	PHARMACY @me
+sk	som hladný	EAT
+sk	nájdi mi kaviareň, ktorá bude ešte otvorená, keď dorazím	CAFE open=arrival
+sk	supermarket otvorený v nedeľu	SUPERMARKET open=SUNDAY
+sk	lekáreň otvorená o 22:00	PHARMACY open=22:00
+sk	benzínka do 5 km	FUEL max=5000m
+sk	kaviareň na trase, obchádzka maximálne 5 minút	CAFE @route max=5min
+sk	pridaj zastávku na benzínke	FUEL stop
+sk	kde je Bratislavský hrad	name=Bratislavský hrad
+sl	pelji me do najbližje lekarne	PHARMACY @me
+sl	lačen sem	EAT
+sl	najdi mi kavarno, ki bo še odprta, ko prispem	CAFE open=arrival
+sl	supermarket odprt v nedeljo	SUPERMARKET open=SUNDAY
+sl	lekarna odprta ob 22h	PHARMACY open=22:00
+sl	bencinska črpalka v krogu 5 km	FUEL max=5000m
+sl	kavarna na poti, največ 5 minut ovinka	CAFE @route max=5min
+sl	dodaj postanek na bencinski črpalki	FUEL stop
+sl	kje je Ljubljanski grad	name=Ljubljanski grad
+sv	kör mig till närmaste apotek	PHARMACY @me
+sv	jag är hungrig	EAT
+sv	hitta ett kafé som fortfarande är öppet när jag kommer fram	CAFE open=arrival
+sv	mataffär öppen på söndag	SUPERMARKET open=SUNDAY
+sv	apotek öppet till klockan 22	PHARMACY open=<22:00
+sv	bensinstation inom 5 km	FUEL max=5000m
+sv	kafé längs rutten högst fem minuters omväg	CAFE @route max=5min
+sv	lägg till ett stopp vid en bensinstation	FUEL stop
+sv	vägbeskrivning till Gamla stan	name=Gamla stan
+zh	带我去最近的药店	PHARMACY @me
+zh	我饿了	EAT
+zh	帮我找一家我到的时候还开着的咖啡馆	CAFE open=arrival
+zh	星期天营业的超市	SUPERMARKET open=SUNDAY
+zh	晚上10点还开门的药店	PHARMACY open=22:00
+zh	5公里以内的加油站	FUEL max=5000m
+zh	沿途绕路不超过五分钟的咖啡馆	CAFE @route max=5min
+zh	添加停靠点加油站	FUEL stop
+zh	导航到天安门广场	name=天安门广场
+
+# Inflected and reworded, to see that it is not only the sentences above
+bg	къде мога да паркирам близо до гарата	PARKING @near:гарата
+bg	тоалетна наблизо	TOILETS @me
+cs	kde najdu bankomat poblíž nádraží	ATM @near:nádraží
+cs	pekárna otevřená zítra v 7:30	BAKERY open=+1,07:30
+da	hvor kan jeg lade bilen på vejen	CHARGING_STATION @route
+el	πού μπορώ να παρκάρω εδώ κοντά	PARKING @me
+et	kus ma saan autot laadida	CHARGING_STATION
+fi	vie minut lähimpään sairaalaan	HOSPITAL @me
+fi	bensa-asema 10 minuutin päässä	FUEL max=10min
+ga	cá bhfuil an t-óstán is gaire	HOTEL @me
+hr	gdje mogu parkirati blizu kolodvora	PARKING @near:kolodvora
+hr	pekara otvorena sutra u 7 ujutro	BAKERY open=+1,07:00
+hu	hol tudok tankolni útközben	FUEL @route
+hu	étterem nyitva ma este	RESTAURANT open=+0,21:00
+ja	明日開いているパン屋	BAKERY open=+1
+ja	この近くのトイレはどこですか	TOILETS @me
+lt	kur galiu įkrauti automobilį pakeliui	CHARGING_STATION @route
+lv	kur ir tuvākā degvielas uzpildes stacija	FUEL @me
+mt	fejn nista' nipparkja	PARKING
+pl	gdzie mogę zaparkować w pobliżu dworca	PARKING @near:dworca
+pl	piekarnia otwarta jutro o 7 rano	BAKERY open=+1,07:00
+ro	unde pot să parchez lângă gară	PARKING @near:gară
+ro	restaurant deschis diseară	RESTAURANT open=+0,21:00
+ru	где можно зарядить машину по дороге	CHARGING_STATION @route
+ru	ресторан рядом с вокзалом открыт до 23:00	RESTAURANT @near:вокзалом open=<23:00
+sk	kde môžem zaparkovať pri stanici	PARKING @near:stanici
+sl	kje lahko napolnim avto na poti	CHARGING_STATION @route
+sl	restavracija odprta nocoj	RESTAURANT open=+0,21:00
+sv	var kan jag ta ut pengar här i närheten	ATM @me
+zh	明天早上7点开门的面包店	BAKERY open=+1,07:00
+zh	哪里可以给车充电	CHARGING_STATION
+pt	leva-me à farmácia mais próxima	PHARMACY @me
+pt	café no caminho com no máximo 5 minutos de desvio	CAFE @route max=5min
+pt	farmácia aberta às 10 da noite	PHARMACY open=22:00
+pt	adiciona uma paragem num posto de gasolina	FUEL stop
+nl	breng me naar de dichtstbijzijnde apotheek	PHARMACY @me
+nl	voeg een stop toe bij een tankstation	FUEL stop
+en	Here East London	name=Here East London
+en	Around the World Travel	name=Around the World Travel
+en	Lidl around here	name=Lidl
+en	Station Road 5	name=Station Road 5
+en	cafe in Church Street	CAFE @in:Church Street
+it	Via del Forno 8	name=Via del Forno 8
+it	Via della Stazione 4	name=Via della Stazione 4
+it	Piazza Duomo	name=Piazza Duomo
+it	farmacia in piazza Duomo	PHARMACY @in:piazza Duomo
+it	trova Conad qui	name=Conad
+fr	Avenue de la Gare 3	name=Avenue de la Gare 3
+hu	Bolt utca 3	name=Bolt utca 3
+ru	Сто друзей	name=Сто друзей
+de	füge einen Stopp bei einer Tankstelle hinzu	FUEL stop
+nl	café op de route met maximaal 5 minuten omrijden	DRINK @route max=5min
