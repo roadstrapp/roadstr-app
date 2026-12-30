@@ -173,8 +173,8 @@ if (candidate) {
         }
         defaultConfig {
             applicationId = "app.roadstr"
-            versionCode = 2075
-            versionName = "1.8.0-kotlin-candidate"
+            versionCode = 2076
+            versionName = "1.9.0-kotlin-candidate"
         }
         buildTypes {
             getByName("release") { signingConfig = signingConfigs.getByName("candidate") }

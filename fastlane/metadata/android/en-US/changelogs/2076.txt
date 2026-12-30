@@ -1,0 +1,1 @@
+New: search understands everyday requests in 27 languages, such as "add a stop for coffee", "pharmacy open at 10pm" or "café that takes Lightning, open when I get there". Places that take Bitcoin or Lightning can be searched. A place that will probably be closed when you arrive is labelled, not hidden. Fixed: street names that contain a kind of place are searched as addresses.

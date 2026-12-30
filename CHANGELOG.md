@@ -2,7 +2,28 @@
 
 All notable Roadstr changes are documented here. Roadstr 1.0.0 is the first stable release of the Kotlin rewrite.
 
-## [Unreleased]
+## [1.9.0] — 2026-12-30
+
+Search understands whole requests. It started from a user who wanted "a café that takes Lightning and will still be open when I get
+there".
+
+### Added
+
+- **Search for places that take Bitcoin or Lightning.** "Bitcoin", "BTC", "Lightning", "LN", "Cashu", "zaps" and similar words, in any
+  of the 27 languages, are translated to the OpenStreetMap tags `currency:XBT` and `payment:lightning`, alone or with a kind of place.
+  Along the route, the search covers the whole trip still ahead and 5 km to each side.
+- **"Probably closed when you arrive".** Every search and place card reads the opening hours at the estimated arrival. A place that would
+  be closed by then, or closes within 15 minutes, is no longer hidden from "open now" searches: it is labelled, after the open ones.
+- **Requests in everyday words.** "Take me to", "add a stop for", "I'm hungry", "open on Sunday", "open at 10pm", "within 5 km", "no more
+  than 5 minutes off my route", "open when I get there" and many more, combined in any order. All 27 languages
+  have them, with the inflected forms of the places ("do nejbližší lékárny").
+- Tobacconists, stationers and dog-friendly places can be searched.
+
+### Fixed
+
+- The Bitcoin label of a place never appeared: it was read from `payment:bitcoin`, which OpenStreetMap no longer uses.
+- An address with a kind of place in the street's name ("Via della Stazione 4", "Station Road 5") is searched as an address.
+- Opening hours with a public-holiday rule (`PH off`) were always "unknown". They are now used, except on common holidays.
 
 ## [1.8.0] — 2026-12-27
 

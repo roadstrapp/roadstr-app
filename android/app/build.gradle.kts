@@ -92,8 +92,8 @@ android {
         // every real release since — so ZapStore's "highest version_code
         // wins" update logic kept treating that phantom 0.4.27 as newer than
         // any real 0.5.x release. This has to clear 2036, not just increment.
-        versionCode = 2075
-        versionName = "1.8.0"
+        versionCode = 2076
+        versionName = "1.9.0"
 
         externalNativeBuild {
             cmake {

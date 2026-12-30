@@ -585,5 +585,5 @@ Builds:
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 1.8.0
-CurrentVersionCode: 2075
+CurrentVersion: 1.9.0
+CurrentVersionCode: 2076
